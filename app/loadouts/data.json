@@ -1,199 +1,199 @@
 {
-  "updatedAt": "Nov 01, 2026",
+  "updatedAt": "Nov 15, 2026",
   "longRange": [
     {
-      "id": "voyakkt3",
-      "weapon": "Voyak KT-3",
+      "id": "cronenosprey",
+      "weapon": "Cronen Osprey",
       "type": "Assault Rifle",
       "game": "BO7",
       "rank": "Long Range",
       "rankNum": 1,
-      "image": "https://img.wzstats.gg/voyak-kt-3/public",
+      "image": "https://img.wzstats.gg/cronen-osprey/public",
       "attachments": [
         {
           "slot": "Optic",
-          "name": "Redwell 30-S 2x"
+          "name": "Locus PX3"
         },
         {
           "slot": "Muzzle",
-          "name": "Monolithic Suppressor"
+          "name": "FSS IS300"
         },
         {
           "slot": "Barrel",
-          "name": "17.6\" LTI Grav-4 Barrel"
+          "name": "IO-556 Tac 18\""
+        },
+        {
+          "slot": "Underbarrel",
+          "name": "FSS Fireline Grip"
         },
         {
           "slot": "Magazine",
-          "name": "Slipjoint Flip Mag"
-        },
-        {
-          "slot": "Stock",
-          "name": "V-Last Control Pad"
+          "name": "60 Round Mag"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     },
     {
-      "id": "egrt17",
-      "weapon": "EGRT-17",
+      "id": "han86",
+      "weapon": "Han 86",
       "type": "Assault Rifle",
       "game": "BO7",
       "rank": "Long Range",
       "rankNum": 2,
-      "image": "https://img.wzstats.gg/egrt-17/public",
+      "image": "https://img.wzstats.gg/han-86/public",
       "attachments": [
         {
           "slot": "Optic",
-          "name": "Redwell 30-S 2x"
+          "name": "Cronen R808"
         },
         {
           "slot": "Muzzle",
-          "name": "Monolithic Suppressor"
+          "name": "FSS IS300"
         },
         {
           "slot": "Barrel",
-          "name": "16.5\" Bowen Resistor Barrel"
+          "name": "Hanbit Lightning-7 465mm"
         },
         {
           "slot": "Magazine",
-          "name": "Verto Flip Mag"
+          "name": "45 Round Mag"
         },
         {
-          "slot": "Stock",
-          "name": "Frigate Control Stock"
+          "slot": "Ammunition",
+          "name": "5.56 NATO High Velocity"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     },
     {
-      "id": "ds20mirage",
-      "weapon": "DS20 Mirage",
+      "id": "kastov762",
+      "weapon": "Kastov 762",
       "type": "Assault Rifle",
       "game": "BO7",
       "rank": "Long Range",
       "rankNum": 3,
-      "image": "https://img.wzstats.gg/ds20-mirage/public",
+      "image": "https://img.wzstats.gg/kastov-762/public",
       "attachments": [
         {
           "slot": "Optic",
-          "name": "FANG HoverPoint ELO"
+          "name": "Cronen R808"
         },
         {
           "slot": "Muzzle",
-          "name": "Monolithic Suppressor"
+          "name": "Gauge-12 Mono"
         },
         {
           "slot": "Barrel",
-          "name": "17.1\" Abdicator Barrel"
-        },
-        {
-          "slot": "Underbarrel",
-          "name": "VAS Convergence Foregrip"
+          "name": "BCS-K 589mm Barrel"
         },
         {
           "slot": "Magazine",
-          "name": "Pinion Flip Mags"
+          "name": "45 Round Mag"
+        },
+        {
+          "slot": "Stock",
+          "name": "Hanbit Blitz v.9"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     }
   ],
   "shortRange": [
     {
-      "id": "vmp",
-      "weapon": "VMP",
+      "id": "wz55striga",
+      "weapon": "WZ.55 Striga",
       "type": "SMG",
       "game": "BO7",
       "rank": "Close Range",
       "rankNum": 1,
-      "image": "https://img.wzstats.gg/vmp/public",
+      "image": "https://img.wzstats.gg/wz-55-striga/public",
       "attachments": [
         {
+          "slot": "Optic",
+          "name": "ZLR Type C"
+        },
+        {
           "slot": "Muzzle",
-          "name": "LTI Stentorian Brake"
+          "name": "FTAC Silent Recon"
         },
         {
           "slot": "Barrel",
-          "name": "10.9\" Gambol Light Barrel"
+          "name": "GW Sender 500"
         },
         {
           "slot": "Magazine",
-          "name": "Erudite Extended Mag"
-        },
-        {
-          "slot": "Rear Grip",
-          "name": "MFS Tactical Command Grip"
+          "name": "50 Round Drum Mag"
         },
         {
           "slot": "Stock",
-          "name": "Greaves Valour Pad"
+          "name": "Wire Stock"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     },
     {
-      "id": "mpc25",
-      "weapon": "MPC-25",
+      "id": "vel46",
+      "weapon": "VEL 46",
       "type": "SMG",
       "game": "BO7",
       "rank": "Close Range",
       "rankNum": 2,
-      "image": "https://img.wzstats.gg/mpc-25/public",
+      "image": "https://img.wzstats.gg/vel-46/public",
       "attachments": [
         {
           "slot": "Muzzle",
-          "name": "LTI Stentorian Brake"
+          "name": "TA TacPro-56"
         },
         {
           "slot": "Barrel",
-          "name": "14.5\" VAS Ashe Barrel"
+          "name": "RV-B v2 Barrel"
         },
         {
           "slot": "Underbarrel",
-          "name": "Flowguard Foregrip"
-        },
-        {
-          "slot": "Magazine",
-          "name": "Sustain-25 Extended Mag"
+          "name": "FSS Fireline Grip"
         },
         {
           "slot": "Stock",
-          "name": "K-1 Pedal Stock"
+          "name": "EXP U-Turn Stock"
+        },
+        {
+          "slot": "Ammunition",
+          "name": "4.6x30mm High Velocity"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     },
     {
-      "id": "rev46",
-      "weapon": "REV-46",
+      "id": "isonightshade",
+      "weapon": "ISO Nightshade",
       "type": "SMG",
       "game": "BO7",
       "rank": "Close Range",
       "rankNum": 3,
-      "image": "https://img.wzstats.gg/rev-46/public",
+      "image": "https://img.wzstats.gg/iso-nightshade/public",
       "attachments": [
         {
-          "slot": "Optic",
-          "name": "FANG HoverPoint ELO"
-        },
-        {
-          "slot": "Muzzle",
-          "name": "LTI Stentorian Brake"
-        },
-        {
           "slot": "Barrel",
-          "name": "14.9\" Caudal Target Barrel"
-        },
-        {
-          "slot": "Underbarrel",
-          "name": "Sapper Guard Handstop"
+          "name": "ZLR Mag-Z 9"
         },
         {
           "slot": "Magazine",
-          "name": "Cawdor Extended Mag"
+          "name": "40 Round Mag"
+        },
+        {
+          "slot": "Rear Grip",
+          "name": "Demo STP-1"
+        },
+        {
+          "slot": "Stock",
+          "name": "EXP G2-44 Stock"
+        },
+        {
+          "slot": "Ammunition",
+          "name": "9mm Parabellum High Velocity"
         }
       ],
-      "updatedAt": "Nov 01, 2026"
+      "updatedAt": "Nov 15, 2026"
     }
   ]
 }
