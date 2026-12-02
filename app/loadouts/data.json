@@ -1,5 +1,5 @@
 {
-  "updatedAt": "Nov 15, 2026",
+  "updatedAt": "Dec 02, 2026",
   "longRange": [
     {
       "id": "cronenosprey",
@@ -12,7 +12,7 @@
       "attachments": [
         {
           "slot": "Optic",
-          "name": "Locus PX3"
+          "name": "Locus PX3 Canted"
         },
         {
           "slot": "Muzzle",
@@ -31,7 +31,7 @@
           "name": "60 Round Mag"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     },
     {
       "id": "han86",
@@ -63,7 +63,7 @@
           "name": "5.56 NATO High Velocity"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     },
     {
       "id": "kastov762",
@@ -88,14 +88,14 @@
         },
         {
           "slot": "Magazine",
-          "name": "45 Round Mag"
+          "name": "45 Round Mag 7.62"
         },
         {
           "slot": "Stock",
           "name": "Hanbit Blitz v.9"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     }
   ],
   "shortRange": [
@@ -129,7 +129,7 @@
           "name": "Wire Stock"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     },
     {
       "id": "vel46",
@@ -161,7 +161,7 @@
           "name": "4.6x30mm High Velocity"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     },
     {
       "id": "isonightshade",
@@ -193,7 +193,7 @@
           "name": "9mm Parabellum High Velocity"
         }
       ],
-      "updatedAt": "Nov 15, 2026"
+      "updatedAt": "Dec 02, 2026"
     }
   ]
 }
