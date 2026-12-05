@@ -44,8 +44,12 @@ const ACCOUNTS: AccountStat[] = [
   { handle: '@diezballl',     platform: 'instagram', group: 'football', niche: 'Football',           url: 'https://instagram.com/diezballl',    avgViews: '15K',  engRate: '8.0%' },
 ];
 
-// Monthly views per niche (gaming = 150M yearly ÷ 12; football = last month).
-const NICHE_MONTHLY_VIEWS: Record<Niche, string> = { gaming: '12.5M', football: '32M' };
+// Monthly views per niche.
+const NICHE_MONTHLY_VIEWS: Record<Niche, string> = { gaming: '32M', football: '32M' };
+
+// Headline follower totals shown on the page (set by hand).
+const NICHE_TOTAL_FOLLOWERS: Record<Niche, string> = { gaming: '1.6M', football: '500K' };
+const TOTAL_AUDIENCE = '2.1M';
 
 const NICHE_META: Record<Niche, { emoji: string; label: string; tag: string }> = {
   gaming:   { emoji: '🎮', label: 'Gaming',   tag: 'Warzone · Call of Duty · Lifestyle' },
@@ -443,7 +447,7 @@ function HeroSection({ totalFollowers }: { totalFollowers: number }) {
           <div>
             <div className="text-[10px] sm:text-xs font-black uppercase tracking-[0.18em] text-white/60 leading-none mb-1">Total Audience</div>
             <div className="font-black italic text-3xl sm:text-4xl leading-none text-white text-stroke" style={{ letterSpacing: '-0.02em' }}>
-              2M+
+              {TOTAL_AUDIENCE}
             </div>
           </div>
         </div>
@@ -452,7 +456,7 @@ function HeroSection({ totalFollowers }: { totalFollowers: number }) {
       {/* Bio */}
       <p className="text-white text-sm sm:text-base leading-relaxed font-semibold" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 2px 16px rgba(0,0,0,0.7)' }}>
         Diez is a top Gaming and Football creator, running one of the most engaging Call of Duty and GTA channels worldwide. With{' '}
-        <span className="font-black italic">2M+ followers</span> and{' '}
+        <span className="font-black italic">{TOTAL_AUDIENCE} followers</span> and{' '}
         <span className="font-black italic">150M+ yearly views</span>, he delivers strong audience engagement, now rapidly expanding into Football with{' '}
         <span className="font-black italic">30M+ views</span> in just two months.
       </p>
@@ -588,15 +592,15 @@ export default function StatsClient() {
       </div>
 
       {/* Total-followers banner — this niche's combined audience */}
-      <div className="card-surface cursor-target rounded-2xl px-4 py-3 sm:px-5 sm:py-4 mb-3 sm:mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <span className="text-lg sm:text-xl">{NICHE_META[niche].emoji}</span>
-          <span className="text-[9px] sm:text-[11px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] text-white/55">
+      <div className="card-surface cursor-target rounded-2xl px-4 py-4 sm:px-6 sm:py-5 mb-3 sm:mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <span className="text-2xl sm:text-3xl">{NICHE_META[niche].emoji}</span>
+          <span className="text-xs sm:text-base font-black uppercase tracking-[0.12em] sm:tracking-[0.15em] text-white text-stroke-sm">
             {NICHE_META[niche].label} · Total Followers
           </span>
         </div>
-        <div className="font-black italic text-xl sm:text-3xl text-white leading-none text-stroke-sm">
-          {niche === 'gaming' ? '1.4M' : nicheFollowers > 0 ? fmt(nicheFollowers) : '—'}
+        <div className="font-black italic text-3xl sm:text-5xl text-white leading-none text-stroke">
+          {NICHE_TOTAL_FOLLOWERS[niche]}
         </div>
       </div>
 
