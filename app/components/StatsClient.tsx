@@ -303,13 +303,13 @@ function CaseStudiesCarousel({ studies }: { studies: CaseStudy[] }) {
 // ─── AccordionSection ─────────────────────────────────────────────────────────
 
 function AccordionSection({
-  icon, title, defaultOpen = false, children, bestAvgViews, bestEngRate,
+  icon, title, defaultOpen = false, children, totalFollowers, bestEngRate,
 }: {
   icon: React.ReactNode;
   title: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
-  bestAvgViews?: string;
+  totalFollowers?: string;
   bestEngRate?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -323,11 +323,11 @@ function AccordionSection({
         <span className="flex-1 text-base sm:text-xl font-black text-white text-stroke-sm">{title}</span>
 
         {/* Desktop: show best metrics in header */}
-        {bestAvgViews && (
+        {totalFollowers && (
           <div className="hidden sm:flex items-center gap-6 mr-4">
             <div className="text-right">
-              <div className="text-2xl font-black italic leading-none" style={{ color: '#FF0080' }}>{bestAvgViews}</div>
-              <div className="text-[10px] text-white/40 uppercase tracking-wider font-semibold mt-0.5">Avg Views</div>
+              <div className="text-2xl font-black italic leading-none" style={{ color: '#FF0080' }}>{totalFollowers}</div>
+              <div className="text-[10px] text-white/40 uppercase tracking-wider font-semibold mt-0.5">Followers</div>
             </div>
             {bestEngRate && (
               <div className="text-right">
@@ -339,10 +339,10 @@ function AccordionSection({
         )}
 
         {/* Mobile: compact best metric */}
-        {bestAvgViews && (
+        {totalFollowers && (
           <div className="sm:hidden text-right mr-2">
-            <div className="text-base font-black italic leading-none" style={{ color: '#FF0080' }}>{bestAvgViews}</div>
-            <div className="text-[9px] text-white/40 uppercase tracking-wider font-semibold mt-0.5">Avg Views</div>
+            <div className="text-base font-black italic leading-none" style={{ color: '#FF0080' }}>{totalFollowers}</div>
+            <div className="text-[9px] text-white/40 uppercase tracking-wider font-semibold mt-0.5">Followers</div>
           </div>
         )}
 
@@ -384,14 +384,9 @@ function AccountRow({ account, followers }: { account: AccountStat; followers: n
       </div>
 
       <div className="flex gap-4 sm:gap-8 flex-shrink-0">
-        {/* Followers — hidden on mobile */}
-        <div className="hidden sm:block text-center">
-          <div className="font-black italic text-xl text-white leading-none text-stroke-sm">{followers > 0 ? fmt(followers) : '—'}</div>
-          <div className="text-[10px] text-white/35 uppercase tracking-wider mt-1">Followers</div>
-        </div>
         <div className="text-center">
-          <div className="font-black italic text-base sm:text-xl leading-none" style={{ color: '#FF0080' }}>{account.avgViews}</div>
-          <div className="text-[9px] sm:text-[10px] text-white/35 uppercase tracking-wider mt-1">Avg Views</div>
+          <div className="font-black italic text-base sm:text-xl leading-none" style={{ color: '#FF0080' }}>{followers > 0 ? fmt(followers) : '—'}</div>
+          <div className="text-[9px] sm:text-[10px] text-white/35 uppercase tracking-wider mt-1">Followers</div>
         </div>
         {/* Eng rate — hidden on mobile */}
         <div className="hidden sm:block text-center">
@@ -448,7 +443,7 @@ function HeroSection({ totalFollowers }: { totalFollowers: number }) {
           <div>
             <div className="text-[10px] sm:text-xs font-black uppercase tracking-[0.18em] text-white/60 leading-none mb-1">Total Audience</div>
             <div className="font-black italic text-3xl sm:text-4xl leading-none text-white text-stroke" style={{ letterSpacing: '-0.02em' }}>
-              {totalFollowers > 0 ? fmt(totalFollowers) : '—'}
+              2M+
             </div>
           </div>
         </div>
@@ -456,8 +451,8 @@ function HeroSection({ totalFollowers }: { totalFollowers: number }) {
 
       {/* Bio */}
       <p className="text-white text-sm sm:text-base leading-relaxed font-semibold" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 2px 16px rgba(0,0,0,0.7)' }}>
-        Diez is a top Gaming and Football creator, running one of the most engaging Call of Duty channels worldwide. With{' '}
-        <span className="font-black italic">1.7M followers</span> and{' '}
+        Diez is a top Gaming and Football creator, running one of the most engaging Call of Duty and GTA channels worldwide. With{' '}
+        <span className="font-black italic">2M+ followers</span> and{' '}
         <span className="font-black italic">150M+ yearly views</span>, he delivers strong audience engagement, now rapidly expanding into Football with{' '}
         <span className="font-black italic">30M+ views</span> in just two months.
       </p>
@@ -497,7 +492,10 @@ export default function StatsClient() {
     : '—';
   const nicheEng       = nicheAccounts.length ? (nicheAccounts.reduce((s, a) => s + parseFloat(a.engRate), 0) / nicheAccounts.length).toFixed(1) + '%' : '—';
 
-  const bestAvgViews = (accs: AccountStat[]) => accs.length ? fmt(Math.max(...accs.map(a => parseNum(a.avgViews)))) : '';
+  const totalFollowers = (accs: AccountStat[]) => {
+    const n = accs.reduce((s, a) => s + getFollowers(a.handle, a.platform), 0);
+    return n > 0 ? fmt(n) : '';
+  };
   const bestEngRate  = (accs: AccountStat[]) => accs.length ? accs.reduce((b, a) => parseFloat(a.engRate) > parseFloat(b) ? a.engRate : b, accs[0].engRate) : '';
 
   // Grand-total audience bar — every platform, both niches, plus Twitch + Facebook. Descending.
@@ -543,31 +541,6 @@ export default function StatsClient() {
         ))}
       </div>
 
-      {/* Temu Haul banner */}
-      <StarBorder as="a" href="https://app.temu.com/k/ebnotljtorv" target="_blank" rel="noopener noreferrer" onClick={() => (window as any).trackCTA?.('temu')} color="orange" speed="4s" className="cursor-target w-full mb-1.5 hover:opacity-90 transition-opacity active:scale-[0.99]">
-        <div className="flex items-center justify-between px-5 sm:px-6 py-2.5 rounded-[13px]" style={{ background: 'linear-gradient(90deg, #FF7A00 0%, #FFB800 100%)' }}>
-          <div className="flex items-center gap-2.5">
-            <span className="text-base">🛍️🎁</span>
-            <span className="font-black italic text-sm sm:text-base text-black uppercase tracking-widest">£0 Temu Haul</span>
-          </div>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-          </svg>
-        </div>
-      </StarBorder>
-
-      {/* Loadouts CTA */}
-      <StarBorder as="a" href="/loadouts" onClick={() => (window as any).trackCTA?.('loadouts')} color="cyan" speed="5s" className="cursor-target w-full mb-1.5 hover:opacity-90 transition-opacity active:scale-[0.99]">
-        <div className="flex items-center justify-between px-5 sm:px-6 py-2.5 rounded-[13px]" style={{ background: 'rgba(255,255,255,0.95)' }}>
-          <div className="flex items-center gap-2.5">
-            <span className="text-base">📝</span>
-            <span className="font-black italic text-sm sm:text-base text-black uppercase tracking-widest">All My Loadouts</span>
-          </div>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-          </svg>
-        </div>
-      </StarBorder>
 
       {/* Full-width Let's Talk CTA */}
       <StarBorder as="a" href="mailto:diez@gltchgroup.com" onClick={() => (window as any).trackCTA?.('lets-talk')} color="white" speed="7s" className="cursor-target w-full mb-2 sm:mb-4 hover:opacity-90 transition-opacity active:scale-[0.99]">
@@ -623,7 +596,7 @@ export default function StatsClient() {
           </span>
         </div>
         <div className="font-black italic text-xl sm:text-3xl text-white leading-none text-stroke-sm">
-          {nicheFollowers > 0 ? fmt(nicheFollowers) : '—'}
+          {niche === 'gaming' ? '1.4M' : nicheFollowers > 0 ? fmt(nicheFollowers) : '—'}
         </div>
       </div>
 
@@ -649,25 +622,25 @@ export default function StatsClient() {
       {/* Platform accordions — only the platforms in this niche */}
       <div className="flex flex-col gap-3">
         {tiktokAccounts.length > 0 && (
-          <AccordionSection icon={<PlatformIcon platform="tiktok" size={40} />} title="TikTok" defaultOpen bestAvgViews={bestAvgViews(tiktokAccounts)} bestEngRate={bestEngRate(tiktokAccounts)}>
+          <AccordionSection icon={<PlatformIcon platform="tiktok" size={40} />} title="TikTok" defaultOpen totalFollowers={totalFollowers(tiktokAccounts)} bestEngRate={bestEngRate(tiktokAccounts)}>
             <div className="flex flex-col gap-2">
               {tiktokAccounts.map(acc => <AccountRow key={acc.handle + acc.platform} account={acc} followers={getFollowers(acc.handle, acc.platform)} />)}
             </div>
           </AccordionSection>
         )}
 
-        {youtubeAccounts.length > 0 && (
-          <AccordionSection icon={<PlatformIcon platform="youtube" size={40} />} title="YouTube" bestAvgViews={bestAvgViews(youtubeAccounts)} bestEngRate={bestEngRate(youtubeAccounts)}>
+        {instaAccounts.length > 0 && (
+          <AccordionSection icon={<PlatformIcon platform="instagram" size={40} />} title="Instagram" totalFollowers={totalFollowers(instaAccounts)} bestEngRate={bestEngRate(instaAccounts)}>
             <div className="flex flex-col gap-2">
-              {youtubeAccounts.map(acc => <AccountRow key={acc.handle + acc.platform} account={acc} followers={getFollowers(acc.handle, acc.platform)} />)}
+              {instaAccounts.map(acc => <AccountRow key={acc.handle + acc.platform} account={acc} followers={getFollowers(acc.handle, acc.platform)} />)}
             </div>
           </AccordionSection>
         )}
 
-        {instaAccounts.length > 0 && (
-          <AccordionSection icon={<PlatformIcon platform="instagram" size={40} />} title="Instagram" bestAvgViews={bestAvgViews(instaAccounts)} bestEngRate={bestEngRate(instaAccounts)}>
+        {youtubeAccounts.length > 0 && (
+          <AccordionSection icon={<PlatformIcon platform="youtube" size={40} />} title="YouTube" totalFollowers={totalFollowers(youtubeAccounts)} bestEngRate={bestEngRate(youtubeAccounts)}>
             <div className="flex flex-col gap-2">
-              {instaAccounts.map(acc => <AccountRow key={acc.handle + acc.platform} account={acc} followers={getFollowers(acc.handle, acc.platform)} />)}
+              {youtubeAccounts.map(acc => <AccountRow key={acc.handle + acc.platform} account={acc} followers={getFollowers(acc.handle, acc.platform)} />)}
             </div>
           </AccordionSection>
         )}
