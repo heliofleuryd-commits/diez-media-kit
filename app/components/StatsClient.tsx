@@ -457,7 +457,7 @@ function HeroSection({ totalFollowers }: { totalFollowers: number }) {
       {/* Bio */}
       <p className="text-white text-sm sm:text-base leading-relaxed font-semibold" style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 2px 16px rgba(0,0,0,0.7)' }}>
         Diez is a top Gaming and Football creator, running one of the most engaging Call of Duty channels worldwide. With{' '}
-        <span className="font-black italic">1.5M followers</span> and{' '}
+        <span className="font-black italic">1.7M followers</span> and{' '}
         <span className="font-black italic">150M+ yearly views</span>, he delivers strong audience engagement, now rapidly expanding into Football with{' '}
         <span className="font-black italic">30M+ views</span> in just two months.
       </p>
