@@ -145,3 +145,4 @@ content-plan/corpus/
 content-plan/cache/
 content-plan/logs/
 
+.env*
