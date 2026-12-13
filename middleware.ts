@@ -28,7 +28,10 @@ export async function middleware(request: NextRequest) {
   // Allow login page and API through without auth check
   const isLoginPage = adminPath === '/admin/login';
   const isApi = pathname.startsWith('/api/');
-  if (isLoginPage || isApi) {
+  // API routes live at /api/* (not /admin/api/*), so pass them through untouched.
+  // Each admin route checks the admin_token cookie itself.
+  if (isApi) return NextResponse.next();
+  if (isLoginPage) {
     return NextResponse.rewrite(new URL(adminPath, request.url));
   }
 

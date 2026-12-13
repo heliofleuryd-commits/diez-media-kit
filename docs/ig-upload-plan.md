@@ -6,6 +6,21 @@ Goal: drag and drop a batch of videos (typically 10 versions of one Reel) on `ad
 
 `diez.gg/upload` redirects to `admin.diez.gg/upload`. Never make the upload page or connector public: anyone could post to the account.
 
+## Build status (13 Dec 2026)
+
+Code for Steps 2–6 is written, typechecks and builds. Tested with fakes (no real Instagram/QStash/KV calls): OAuth + MCP protocol (24 checks), batch/schedule/publish flow (28 checks), UK-time/DST maths. **Not yet tested against the real Instagram API** — that needs Step 0.
+
+Remaining:
+1. **Step 0** (Helio): Meta app, token, Blob store, QStash keys → Vercel env + `.env.local`.
+2. **Step 1**: `scripts/ig-test-post.mjs` — one throwaway real post + one trial Reel, to confirm `trial_params` works. If trial isn't supported, switch default `restMode` to `feed` in `lib/scheduler.ts` and the page.
+3. Deploy, then add `https://diez.gg/api/mcp` as a custom connector in Claude (Settings → Connectors); approve with the admin password.
+4. Look at `/admin/upload` in a browser once logged in (only the code path was checked, not the visuals).
+5. Set `PUBLIC_BASE_URL=https://diez.gg` on Vercel so QStash calls back to the public host.
+
+Also fixed: `middleware.ts` rewrote `/api/*` on `admin.diez.gg` to a non-existent `/admin/api/*`; API paths now pass through.
+
+Where things live: `lib/instagram.ts` (API), `lib/batches.ts` (KV models), `lib/scheduler.ts` (QStash + publish steps), `lib/mcpAuth.ts` + `lib/mcpTools.ts` + `app/api/mcp/**` + `app/.well-known/**` (connector), `app/admin/(dashboard)/upload/page.tsx` (UI), `app/api/admin/ig/**` (admin API), `app/api/ig/publish-item` + `publish-failed` (QStash callbacks).
+
 ## How it works
 
 ### Upload
@@ -102,6 +117,34 @@ Helio's exports: 1080x1920, 59.94 fps, ~21 Mbps, so anything over ~1:50 exceeds 
 
 ### Later
 Auto-compression for > 300 MB, TikTok, YouTube Shorts, Facebook/X from the same batch.
+
+## Moving hosts (migration checklist)
+
+No secrets in this file. Values live in the host's environment settings, with a backup copy in a password manager (not Notion/chat).
+
+**Variables to recreate on the new host** (names also in `.env.example`):
+
+| Variable | Where to get a fresh value |
+|---|---|
+| `IG_ACCESS_TOKEN` | Meta developer dashboard → your app → Instagram → generate token. Don't back this one up: it rotates weekly (live copy is in KV under `ig:token`) and is quick to regenerate. |
+| `IG_USER_ID` | Same Meta page; never changes. |
+| `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | Upstash console → QStash. Keys rotate; copy the current ones. |
+| `PUBLIC_BASE_URL` | The new public https origin (QStash calls back to it). |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob only — see below. |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_JWT_SECRET` | Existing admin login. Changing `ADMIN_JWT_SECRET` signs everyone out and invalidates the Claude connector (re-add it). |
+| `KV_*` / `REDIS_URL` | The database (Vercel KV = Upstash Redis). Portable: create an Upstash Redis anywhere and swap `@vercel/kv` for `@upstash/redis` in `lib/batches.ts`, `lib/instagram.ts`, `lib/mcpAuth.ts`, plus the existing `lib/crm.ts` and `lib/analytics.ts` (same get/set/sadd API). Batches/tag sets live under `ig:*` keys. |
+| `CRON_SECRET` | Any random string; the new host's cron must send `Authorization: Bearer <it>` to `/api/cron`. |
+
+**After moving**
+1. Point the domains (`diez.gg`, `admin.diez.gg`) at the new host; `middleware.ts` relies on the `admin.` host.
+2. Re-add `https://diez.gg/api/mcp` as a connector only if the origin or `ADMIN_JWT_SECRET` changed.
+3. Daily cron: recreate the `/api/cron` schedule (`vercel.json` only works on Vercel). It refreshes the Instagram token weekly; without it the token expires after 60 days.
+
+**Vercel-specific code (the only real lock-in): file storage.** Swapping Vercel Blob for S3 / Cloudflare R2 touches four places:
+- `app/api/admin/ig/upload/route.ts` — issues the browser upload token (replace with a presigned PUT URL)
+- `app/admin/(dashboard)/upload/page.tsx` — `upload()` call (replace with `fetch(presignedUrl, { method: 'PUT', body: file })`)
+- `lib/batches.ts` and `lib/scheduler.ts` — `del(url)` calls (replace with the storage SDK's delete)
+The file URL must be publicly readable over https, because Instagram downloads the video from it.
 
 ## Working notes for Claude sessions
 

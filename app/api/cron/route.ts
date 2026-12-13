@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { triggerRun } from '@/lib/apify';
+import { refreshTokenIfDue } from '@/lib/instagram';
 
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
@@ -28,5 +29,8 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  return NextResponse.json({ success: true, runs });
+  // Keep the 60-day Instagram token alive (no-op until Instagram is configured).
+  const igToken = await refreshTokenIfDue().catch((e: Error) => ({ refreshed: false, reason: `error: ${e.message}` }));
+
+  return NextResponse.json({ success: true, runs, igToken });
 }

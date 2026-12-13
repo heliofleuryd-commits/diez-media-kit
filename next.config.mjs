@@ -3,6 +3,12 @@ const nextConfig = {
   async redirects() {
     return [
       { source: '/thunderpick', destination: 'https://bit.ly/ThunderDiez', permanent: false },
+      {
+        source: '/upload',
+        has: [{ type: 'host', value: '(www\\.)?diez\\.gg' }],
+        destination: 'https://admin.diez.gg/upload',
+        permanent: false,
+      },
     ];
   },
   transpilePackages: ['remotion', '@remotion/player'],

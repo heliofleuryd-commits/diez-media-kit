@@ -14,6 +14,8 @@
     "@react-three/fiber": "^8.17.10",
     "@react-three/postprocessing": "^3.0.4",
     "@remotion/player": "^4.0.468",
+    "@upstash/qstash": "^2.13.0",
+    "@vercel/blob": "^2.9.0",
     "@vercel/kv": "^3.0.0",
     "gsap": "^3.14.2",
     "jose": "^6.2.2",
