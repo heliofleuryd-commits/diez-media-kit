@@ -1,7 +1,11 @@
 // Instagram API (Instagram Login) — publish Reels, check processing, refresh the token.
 // Docs: https://developers.facebook.com/docs/instagram-platform/content-publishing
 
-const GRAPH = 'https://graph.instagram.com/v23.0';
+// Two ways to get a token:
+//  - Instagram Login (default): token from the Meta app's Instagram setup page → graph.instagram.com
+//  - Facebook Login: a (never-expiring) Page access token for the Facebook Page linked to the Instagram account
+//    → graph.facebook.com. Set IG_API_HOST=facebook for this route.
+const GRAPH = process.env.IG_API_HOST === 'facebook' ? 'https://graph.facebook.com/v23.0' : 'https://graph.instagram.com/v23.0';
 const TOKEN_KEY = 'ig:token';
 
 export class IgError extends Error {
@@ -110,6 +114,7 @@ export async function getPermalink(mediaId: string): Promise<string | undefined>
 /** Long-lived tokens last 60 days; refresh weekly (token must be ≥ 24h old). */
 export async function refreshTokenIfDue(force = false): Promise<{ refreshed: boolean; reason?: string }> {
   if (!igConfigured()) return { refreshed: false, reason: 'Instagram not configured' };
+  if (process.env.IG_API_HOST === 'facebook') return { refreshed: false, reason: 'Facebook Page tokens do not expire' };
   const kv = await kvClient();
   const saved = await kv.get<{ token: string; refreshedAt: number }>(TOKEN_KEY);
   const weekMs = 7 * 24 * 3600 * 1000;
