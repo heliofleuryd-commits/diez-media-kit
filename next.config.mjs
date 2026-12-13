@@ -4,9 +4,9 @@ const nextConfig = {
     return [
       { source: '/thunderpick', destination: 'https://bit.ly/ThunderDiez', permanent: false },
       {
+        // diez.gg/upload -> the Reels uploader (login required)
         source: '/upload',
-        has: [{ type: 'host', value: '(www\\.)?diez\\.gg' }],
-        destination: 'https://admin.diez.gg/upload',
+        destination: '/admin/upload',
         permanent: false,
       },
     ];

@@ -13,8 +13,8 @@ export async function middleware(request: NextRequest) {
   const isAdminHost =
     host === 'admin.diez.gg' ||
     host.startsWith('admin.diez.') ||
-    // local dev: visit /admin directly
-    (process.env.NODE_ENV === 'development' && pathname.startsWith('/admin'));
+    // /admin/* on any host (www.diez.gg/admin, localhost) is login-protected too
+    pathname.startsWith('/admin');
 
   if (!isAdminHost) return NextResponse.next();
 

@@ -4,7 +4,7 @@ Goal: drag and drop a batch of videos (typically 10 versions of one Reel) on `ad
 
 **No Claude API tokens, ever.** The website itself has no AI. Anything that needs AI (caption rewrites, "schedule this batch" in plain English) happens in the Claude app on Helio's normal subscription, through a custom connector (MCP server) hosted on diez.gg.
 
-`diez.gg/upload` redirects to `admin.diez.gg/upload`. Never make the upload page or connector public: anyone could post to the account.
+`diez.gg/upload` redirects to `/admin/upload` (login required). `admin.diez.gg` is NOT a configured domain in Vercel (checked 13 Dec 2026), so the live URL is `www.diez.gg/admin/upload`. Never make the upload page or connector public: anyone could post to the account.
 
 ## Build status (13 Dec 2026)
 
