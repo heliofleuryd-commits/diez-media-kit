@@ -18,7 +18,8 @@ export function baseUrl(): string {
 
 function qstash() {
   if (!process.env.QSTASH_TOKEN) throw new Error('QSTASH_TOKEN is not set');
-  return new Client({ token: process.env.QSTASH_TOKEN });
+  // QSTASH_URL is only needed for EU-region Upstash accounts (shown next to the token in the console).
+  return new Client({ token: process.env.QSTASH_TOKEN, ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}) });
 }
 
 export async function verifyQstash(req: Request, rawBody: string): Promise<boolean> {
