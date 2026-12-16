@@ -1,14 +1,14 @@
 {
-  "updatedAt": "Dec 02, 2026",
+  "updatedAt": "Dec 16, 2026",
   "longRange": [
     {
-      "id": "cronenosprey",
-      "weapon": "Cronen Osprey",
+      "id": "axion",
+      "weapon": "Axion",
       "type": "Assault Rifle",
       "game": "BO7",
       "rank": "Long Range",
       "rankNum": 1,
-      "image": "https://img.wzstats.gg/cronen-osprey/public",
+      "image": "https://img.wzstats.gg/axion/public",
       "attachments": [
         {
           "slot": "Optic",
@@ -20,7 +20,7 @@
         },
         {
           "slot": "Barrel",
-          "name": "IO-556 Tac 18\""
+          "name": "SA DMN-L 30\""
         },
         {
           "slot": "Underbarrel",
@@ -28,10 +28,10 @@
         },
         {
           "slot": "Magazine",
-          "name": "60 Round Mag"
+          "name": "100 Round Drum"
         }
       ],
-      "updatedAt": "Dec 02, 2026"
+      "updatedAt": "Dec 16, 2026"
     },
     {
       "id": "han86",
@@ -63,16 +63,16 @@
           "name": "5.56 NATO High Velocity"
         }
       ],
-      "updatedAt": "Dec 02, 2026"
+      "updatedAt": "Dec 16, 2026"
     },
     {
-      "id": "kastov762",
-      "weapon": "Kastov 762",
+      "id": "patriotxmr",
+      "weapon": "Patriot XMR",
       "type": "Assault Rifle",
       "game": "BO7",
       "rank": "Long Range",
       "rankNum": 3,
-      "image": "https://img.wzstats.gg/kastov-762/public",
+      "image": "https://img.wzstats.gg/patriot-xmr/public",
       "attachments": [
         {
           "slot": "Optic",
@@ -80,32 +80,96 @@
         },
         {
           "slot": "Muzzle",
-          "name": "Gauge-12 Mono"
+          "name": "EXP Undertow Gen. 2"
         },
         {
           "slot": "Barrel",
-          "name": "BCS-K 589mm Barrel"
+          "name": "SO 898F 19\""
         },
         {
           "slot": "Magazine",
-          "name": "45 Round Mag 7.62"
+          "name": "50 Round Drum Mag"
         },
         {
           "slot": "Stock",
-          "name": "Hanbit Blitz v.9"
+          "name": "Hanbit B56T-L9"
         }
       ],
-      "updatedAt": "Dec 02, 2026"
+      "updatedAt": "Dec 16, 2026"
     }
   ],
   "shortRange": [
+    {
+      "id": "csg35",
+      "weapon": "CSG-35",
+      "type": "SMG",
+      "game": "BO7",
+      "rank": "Close Range",
+      "rankNum": 1,
+      "image": "https://img.wzstats.gg/csg-35/public",
+      "attachments": [
+        {
+          "slot": "Muzzle",
+          "name": "NIL-RISE 90 Comp"
+        },
+        {
+          "slot": "Magazine",
+          "name": "40 Round Mag"
+        },
+        {
+          "slot": "Rear Grip",
+          "name": "Matuzek Fire-Pro"
+        },
+        {
+          "slot": "Stock",
+          "name": "XRK Slight Stock"
+        },
+        {
+          "slot": "Laser",
+          "name": "SZ Gen.6 PEQ"
+        }
+      ],
+      "updatedAt": "Dec 16, 2026"
+    },
+    {
+      "id": "ppsh41",
+      "weapon": "PPSh-41",
+      "type": "SMG",
+      "game": "BO7",
+      "rank": "Close Range",
+      "rankNum": 2,
+      "image": "https://img.wzstats.gg/ppsh-41/public",
+      "attachments": [
+        {
+          "slot": "Muzzle",
+          "name": "FTAC Silent Recon"
+        },
+        {
+          "slot": "Barrel",
+          "name": "Hanbit RDR-Tiger 50"
+        },
+        {
+          "slot": "Magazine",
+          "name": "53 Round Mag"
+        },
+        {
+          "slot": "Stock",
+          "name": "MT-L5 Jinhwa"
+        },
+        {
+          "slot": "Laser",
+          "name": "Schlager Visiv-5"
+        }
+      ],
+      "updatedAt": "Dec 16, 2026"
+    },
     {
       "id": "wz55striga",
       "weapon": "WZ.55 Striga",
       "type": "SMG",
       "game": "BO7",
       "rank": "Close Range",
-      "rankNum": 1,
+      "rankNum": 3,
       "image": "https://img.wzstats.gg/wz-55-striga/public",
       "attachments": [
         {
@@ -129,71 +193,7 @@
           "name": "Wire Stock"
         }
       ],
-      "updatedAt": "Dec 02, 2026"
-    },
-    {
-      "id": "vel46",
-      "weapon": "VEL 46",
-      "type": "SMG",
-      "game": "BO7",
-      "rank": "Close Range",
-      "rankNum": 2,
-      "image": "https://img.wzstats.gg/vel-46/public",
-      "attachments": [
-        {
-          "slot": "Muzzle",
-          "name": "TA TacPro-56"
-        },
-        {
-          "slot": "Barrel",
-          "name": "RV-B v2 Barrel"
-        },
-        {
-          "slot": "Underbarrel",
-          "name": "FSS Fireline Grip"
-        },
-        {
-          "slot": "Stock",
-          "name": "EXP U-Turn Stock"
-        },
-        {
-          "slot": "Ammunition",
-          "name": "4.6x30mm High Velocity"
-        }
-      ],
-      "updatedAt": "Dec 02, 2026"
-    },
-    {
-      "id": "isonightshade",
-      "weapon": "ISO Nightshade",
-      "type": "SMG",
-      "game": "BO7",
-      "rank": "Close Range",
-      "rankNum": 3,
-      "image": "https://img.wzstats.gg/iso-nightshade/public",
-      "attachments": [
-        {
-          "slot": "Barrel",
-          "name": "ZLR Mag-Z 9"
-        },
-        {
-          "slot": "Magazine",
-          "name": "40 Round Mag"
-        },
-        {
-          "slot": "Rear Grip",
-          "name": "Demo STP-1"
-        },
-        {
-          "slot": "Stock",
-          "name": "EXP G2-44 Stock"
-        },
-        {
-          "slot": "Ammunition",
-          "name": "9mm Parabellum High Velocity"
-        }
-      ],
-      "updatedAt": "Dec 02, 2026"
+      "updatedAt": "Dec 16, 2026"
     }
   ]
 }
