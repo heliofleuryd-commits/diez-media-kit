@@ -4,8 +4,19 @@
     {
       "name": "diez-media-kit",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
+    },
+    {
+      "name": "posting-engine-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "posting-engine/test/demo.ts"
+      ],
+      "port": 8787
     }
   ]
 }

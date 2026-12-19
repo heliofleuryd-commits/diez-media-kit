@@ -1,0 +1,182 @@
+// Stand-ins for Google Drive and Meta. Meta's fake really downloads the video from the Worker, like the real one.
+import { createHash } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+export const md5 = (b: Uint8Array) => createHash('md5').update(b).digest('hex');
+
+// ---- A minimal but valid-looking MP4 ----
+const u32 = (...n: number[]) => { const b = Buffer.alloc(n.length * 4); n.forEach((x, i) => b.writeUInt32BE(x >>> 0, i * 4)); return b; };
+const u16 = (...n: number[]) => { const b = Buffer.alloc(n.length * 2); n.forEach((x, i) => b.writeUInt16BE(x, i * 2)); return b; };
+const box = (type: string, ...kids: Uint8Array[]) => {
+  const body = Buffer.concat(kids);
+  return Buffer.concat([u32(body.length + 8), Buffer.from(type), body]);
+};
+export function mp4(o: { seconds?: number; size?: number; fps?: number; width?: number; height?: number; codec?: string; moovLast?: boolean; seed?: number } = {}) {
+  const { seconds = 60, size = 200_000, fps = 60, width = 1080, height = 1920, codec = 'avc1', moovLast = false, seed = 1 } = o;
+  const track = (kind: string, scale: number, entry: Uint8Array, stts: Uint8Array) => box('trak',
+    box('tkhd', u32(0, 0, 0, 1, 0, scale * seconds, 0, 0, 0, 0), u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000), u32(width << 16, height << 16)),
+    box('mdia', box('mdhd', u32(0, 0, 0, scale, scale * seconds, 0)), box('hdlr', u32(0, 0), Buffer.from(kind), u32(0, 0, 0)),
+      box('minf', box('stbl', box('stsd', u32(0, 1), entry), box('stts', u32(0, 1), stts)))));
+  const video = box(codec, Buffer.alloc(24), u16(width, height), Buffer.alloc(50));
+  const audio = box('mp4a', Buffer.alloc(16), u16(2, 16, 0, 0), u32(48000 << 16), Buffer.alloc(4));
+  const moov = box('moov', box('mvhd', u32(0, 0, 0, 1000, seconds * 1000), Buffer.alloc(80)),
+    track('vide', 60000, video, u32(seconds * fps, 60000 / fps)), track('soun', 48000, audio, u32(1, 1)));
+  const ftyp = box('ftyp', Buffer.from('isom'), u32(512));
+  const mdat = box('mdat', Buffer.alloc(Math.max(16, size - moov.length - ftyp.length - 8), seed));
+  return new Uint8Array(Buffer.concat(moovLast ? [ftyp, mdat, moov] : [ftyp, moov, mdat]));
+}
+
+export interface FakeFile { id: string; parent: string; name: string; mime: string; data: Uint8Array; size?: number; trashed?: boolean }
+interface Container { id: string; params: Record<string, string>; status: string; polls: number; sha?: string }
+interface FbVideo { id: string; status: string; sha?: string; cover: boolean; description?: string }
+
+/** How Meta should misbehave for posts with a given caption. */
+export interface Behaviour {
+  processingError?: boolean; neverReady?: boolean; slowPolls?: number;
+  publish?: ('ok' | 'ok-but-hangs-up' | 'error')[];
+  fbFinish?: ('ok' | 'ok-but-hangs-up')[];
+}
+
+export class Fakes {
+  now = Date.now();
+  files: FakeFile[] = [];
+  containers = new Map<string, Container>();
+  media: { id: string; caption: string; container: string; at: number; trial: boolean }[] = [];
+  fb = new Map<string, FbVideo>();
+  fbPosts: { id: string; at: number; description: string; cover: boolean }[] = [];
+  behave: Record<string, Behaviour> = {};
+  quota = 0;
+  tokenDead = false;
+  metaCalls: string[] = [];
+  publishCalls: string[] = [];
+  driveRanges = 0;
+  driveBreaks = 0;
+  errors: string[] = [];
+  private n = 1000;
+  url = '';
+  private server = createServer((q, s) => this.route(q, s).catch(e => { this.errors.push(String(e?.stack ?? e)); s.writeHead(500).end('{}'); }));
+
+  async start() {
+    await new Promise<void>(r => this.server.listen(0, '127.0.0.1', r));
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+  stop() { this.server.closeAllConnections(); this.server.close(); }
+
+  folder(name: string, parent: string) { const id = `F${++this.n}`; this.files.push({ id, parent, name, mime: 'application/vnd.google-apps.folder', data: new Uint8Array() }); return id; }
+  add(parent: string, name: string, data: Uint8Array | string, mime = 'video/mp4') {
+    const f = { id: `D${++this.n}`, parent, name, mime, data: typeof data === 'string' ? new TextEncoder().encode(data) : data };
+    this.files.push(f); return f as FakeFile;
+  }
+
+  private async route(q: IncomingMessage, s: ServerResponse) {
+    const chunks: Buffer[] = [];
+    for await (const c of q) chunks.push(c as Buffer);
+    const body = Buffer.concat(chunks).toString('latin1');
+    const url = new URL(q.url!, this.url), path = url.pathname;
+    const send = (j: unknown, status = 200) => { s.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(j)); };
+    if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly' });
+    if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send);
+    this.metaCalls.push(`${q.method} ${path}`);
+    if (path.startsWith('/video-upload/')) return this.fbUpload(q, path, send);
+    return this.graph(q, s, url, path.replace('/v27.0/', ''), body, send);
+  }
+
+  private meta(f: FakeFile) {
+    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
+  }
+  private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void) {
+    if (q.headers.authorization !== 'Bearer drive-access') return send({ error: { message: 'no' } }, 401);
+    if (rest === 'files') {
+      const query = url.searchParams.get('q')!;
+      const parent = query.match(/^'([^']+)' in parents/)![1];
+      const name = query.match(/name = '((?:[^'\\]|\\.)*)'/)?.[1].replace(/\\(.)/g, '$1');
+      return send({ files: this.files.filter(f => f.parent === parent && !f.trashed && (!name || (f.name === name && f.mime.endsWith('.folder')))).map(f => this.meta(f)) });
+    }
+    const [, id, exp] = rest.match(/^files\/([^/]+)(\/export)?$/)!;
+    const f = this.files.find(x => x.id === id);
+    if (!f) return send({ error: { message: 'File not found' } }, 404);
+    if (!exp && url.searchParams.get('alt') !== 'media') return send(this.meta(f));
+    const m = q.headers.range?.match(/bytes=(\d+)-(\d+)/);
+    if (!m) { s.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': f.data.length }).end(f.data); return; }
+    this.driveRanges++;
+    let part = f.data.subarray(+m[1], +m[2] + 1);
+    if (f.size) { const full = new Uint8Array(+m[2] - +m[1] + 1); full.set(part); part = full; } // Pretend the rest is there
+    s.writeHead(206, { 'Content-Type': f.mime, 'Content-Length': part.length });
+    if (this.driveBreaks > 0 && part.length > 1e6) { this.driveBreaks--; s.write(part.subarray(0, 5e5)); setTimeout(() => s.destroy(), 50); return; }
+    s.end(part);
+  }
+
+  private async sha(url: string) {
+    const r = await fetch(url, { headers: { 'User-Agent': 'facebookexternalhit/1.1' } });
+    if (!r.ok) throw new Error(`Meta could not fetch ${url}: ${r.status}`);
+    return md5(new Uint8Array(await r.arrayBuffer()));
+  }
+  private async fbUpload(q: IncomingMessage, path: string, send: (j: unknown, st?: number) => void) {
+    if (q.headers.authorization !== 'OAuth page-token') return send({ error: { code: 190, message: 'bad token' } }, 400);
+    const v = this.fb.get(path.split('/').at(-1)!)!;
+    v.sha = await this.sha(q.headers.file_url as string);
+    v.status = 'uploaded';
+    send({ success: true });
+  }
+
+  private async graph(q: IncomingMessage, s: ServerResponse, url: URL, path: string, body: string, send: (j: unknown, st?: number) => void) {
+    const multipart = q.headers['content-type']?.startsWith('multipart/');
+    const p = Object.fromEntries(q.method === 'GET' ? url.searchParams : multipart ? [] : new URLSearchParams(body));
+    const token = multipart ? body.match(/name="access_token"\r\n\r\n([^\r]+)/)?.[1] : p.access_token;
+    if (this.tokenDead) return send({ error: { code: 190, message: 'Error validating access token: Session has expired' } }, 400);
+    const needsPage = path.includes('video_reels') || path.includes('thumbnails') || this.fb.has(path);
+    if (token !== (needsPage ? 'page-token' : 'system-token')) return send({ error: { code: 200, message: `wrong token for ${path}` } }, 403);
+
+    if (path === 'PAGE') return send(p.fields === 'access_token' ? { access_token: 'page-token' } : { name: 'Diez', instagram_business_account: { id: 'IGUSER', username: 'diez.gg' } });
+    if (path === 'IGUSER/content_publishing_limit') return send({ data: [{ quota_usage: this.quota, config: { quota_total: 50, quota_duration: 86400 } }] });
+    if (path === 'IGUSER/media' && q.method === 'GET') return send({ data: [...this.media].reverse().slice(0, 10).map(m => ({ id: m.id, caption: m.caption, permalink: `https://www.instagram.com/reel/${m.id}/`, timestamp: new Date(m.at).toISOString() })) });
+    if (path === 'IGUSER/media') {
+      const c: Container = { id: `C${++this.n}`, params: p, status: 'IN_PROGRESS', polls: 0 };
+      this.containers.set(c.id, c);
+      c.sha = await this.sha(p.video_url);
+      await this.sha(p.cover_url);
+      return send({ id: c.id });
+    }
+    if (path === 'IGUSER/media_publish') {
+      const c = this.containers.get(p.creation_id)!, b = this.behave[c.params.caption] ?? {};
+      this.publishCalls.push(c.id);
+      if (c.status !== 'FINISHED') return send({ error: { code: 9007, error_subcode: 2207027, message: 'Media is not ready' } }, 400);
+      const how = b.publish?.shift() ?? 'ok';
+      if (how === 'error') return send({ error: { code: -1, error_subcode: 2207001, message: 'Instagram server error' } }, 400);
+      c.status = 'PUBLISHED';
+      const m = { id: `M${++this.n}`, caption: c.params.caption, container: c.id, at: this.now, trial: Boolean(c.params.trial_params) };
+      this.media.push(m);
+      if (how === 'ok-but-hangs-up') return void s.destroy();
+      return send({ id: m.id });
+    }
+    if (this.containers.has(path)) {
+      const c = this.containers.get(path)!, b = this.behave[c.params.caption] ?? {};
+      if (c.status === 'IN_PROGRESS' && ++c.polls > (b.slowPolls ?? 1) && !b.neverReady) c.status = b.processingError ? 'ERROR' : 'FINISHED';
+      return send({ id: c.id, status_code: c.status, status: c.status === 'ERROR' ? 'Error: 2207026 unsupported format' : c.status });
+    }
+    const m = this.media.find(x => x.id === path);
+    if (m) return send({ permalink: `https://www.instagram.com/reel/${m.id}/` });
+
+    if (path === 'PAGE/video_reels' && p.upload_phase === 'start') { const id = `V${++this.n}`; this.fb.set(id, { id, status: 'new', cover: false }); return send({ video_id: id, upload_url: 'x' }); }
+    if (path === 'PAGE/video_reels') {
+      const v = this.fb.get(p.video_id)!;
+      if (v.status !== 'uploaded' || p.video_state !== 'PUBLISHED') return send({ error: { code: 100, message: 'bad finish' } }, 400);
+      v.status = 'publishing'; v.description = p.description;
+      this.fbPosts.push({ id: v.id, at: this.now, description: p.description, cover: v.cover });
+      if (this.behave[p.description]?.fbFinish?.shift() === 'ok-but-hangs-up') return void s.destroy();
+      return send({ success: true });
+    }
+    const cover = path.match(/^(V\d+)\/thumbnails$/);
+    if (cover) { this.fb.get(cover[1])!.cover = /name="is_preferred"\r\n\r\ntrue/.test(body) && body.includes('name="source"'); return send({ success: true }); }
+    if (this.fb.has(path)) {
+      const v = this.fb.get(path)!;
+      if (p.fields === 'permalink_url') return send({ permalink_url: `/reel/${v.id}/` });
+      const live = v.status === 'publishing' && v.description !== undefined;
+      const out = { status: { video_status: live ? 'ready' : 'processing', uploading_phase: { status: v.status === 'new' ? 'in_progress' : 'complete' }, processing_phase: { status: live ? 'complete' : 'not_started' }, publishing_phase: live ? { status: 'complete', publish_status: 'published' } : { status: 'not_started' } } };
+      return send(out);
+    }
+    this.errors.push(`Unexpected Graph call ${q.method} ${path}`);
+    send({ error: { code: 100, message: 'unknown path' } }, 400);
+  }
+}

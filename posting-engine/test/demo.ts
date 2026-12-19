@@ -1,0 +1,21 @@
+// The page and engine with made-up videos, for trying things out: node test/demo.ts, then http://localhost:8787/upload
+// Password: local-test-password. Nothing leaves this computer.
+import { Fakes, mp4 } from './fakes.ts';
+import { PASSWORD, startWorker } from './worker.ts';
+
+const f = new Fakes();
+await f.start();
+const root = f.folder('trial reels', f.folder('GTA6', 'root'));
+const jpg = Uint8Array.from(atob('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='), c => c.charCodeAt(0));
+function add(name: string, n: number, seconds: number, caption = true) {
+  const id = f.folder(name, root);
+  for (let i = 1; i <= n; i++) f.add(id, `${name} ${i}.mp4`, mp4({ seconds, seed: i + name.length * 12 }));
+  f.add(id, 'thumb.jpg', jpg, 'image/jpeg');
+  if (caption) f.add(id, 'caption.txt', `${name}: this changes everything in GTA 6\n\nWould you try it? Tell me below.\n\n#gta6 #gta6news #rockstargames #gaming`, 'text/plain');
+}
+add('MONEY GLITCH', 12, 73);
+add('GWAGON', 12, 107);
+add('NO CAPTION YET', 3, 60, false);
+const w = await startWorker(f, {}, 8787);
+console.log(`Ready: ${w.url}/upload  password: ${PASSWORD}`);
+setInterval(() => w.tick(Date.now()).catch(e => console.error(e.message)), 20_000);

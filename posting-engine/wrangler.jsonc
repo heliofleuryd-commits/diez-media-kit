@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "diez-posting-engine",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Runs every minute. Cron is always UTC; UK time is converted when you schedule.
+  "triggers": { "crons": ["* * * * *"] },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/upload", "/upload/", "/upload/api/*", "/upload/oauth/*", "/media/*"]
+  },
+  "d1_databases": [
+    // database_id is filled in at deploy time (SETUP.md step 1). Local dev ignores it.
+    { "binding": "DB", "database_name": "diez-posting", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "diez-posting" }],
+  "vars": {
+    // "true" = log what would be posted, call nothing at Meta. Set to "false" only when ready to go live.
+    "DRY_RUN": "true",
+    // The Worker's own https address, e.g. https://diez-posting-engine.<you>.workers.dev (no trailing slash)
+    "WORKER_URL": "",
+    "GRAPH_VERSION": "v27.0",
+    "FB_PAGE_ID": "661815067009245",
+    "IG_USER_ID": "17841469581599896",
+    // Folder the page opens first, from My Drive
+    "DRIVE_ROOT_PATH": "GTA6/trial reels"
+  },
+  "observability": { "enabled": true }
+}

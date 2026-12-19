@@ -1,0 +1,123 @@
+export interface Env {
+  DB: D1Database;
+  BUCKET: R2Bucket;
+  ASSETS: Fetcher;
+  DRY_RUN: string;
+  WORKER_URL: string;
+  GRAPH_VERSION: string;
+  FB_PAGE_ID: string;
+  IG_USER_ID: string;
+  DRIVE_ROOT_PATH: string;
+  // Secrets
+  UPLOAD_PASSWORD?: string;
+  META_TOKEN?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_REFRESH_TOKEN?: string;
+  // Only set by the local tests, to point at fake servers
+  GRAPH_BASE?: string;
+  RUPLOAD_BASE?: string;
+  GOOGLE_API_BASE?: string;
+  GOOGLE_TOKEN_URL?: string;
+}
+
+export const MIN = 60_000;
+export const HOUR = 60 * MIN;
+export const DAY = 24 * HOUR;
+
+export const IG_LIMIT = 50;
+export const FB_LIMIT = 30;
+export const FB_DELAY = HOUR;
+/** Start preparing a post at Meta this long before its slot. */
+export const PREPARE_LEAD = 25 * MIN;
+/** Start copying Drive -> R2 this long before the slot. Not at schedule time: 50 videos would overflow R2's free 10 GB. */
+export const COPY_LEAD = 90 * MIN;
+/** A post that still isn't ready this long after its slot fails instead of going out late. */
+export const LATE_GRACE = 30 * MIN;
+export const R2_CAP_BYTES = 9.5e9;
+
+/** Anything but an explicit "false" is a dry run. */
+export const isDry = (env: Env) => env.DRY_RUN !== 'false';
+
+export interface PostRow {
+  id: string;
+  batch_id: string;
+  platform: 'instagram' | 'facebook';
+  version: number | null;
+  file_name: string;
+  trial: number;
+  due_at: number | null;
+  status: string;
+  remote_id: string | null;
+  remote_created_at: number | null;
+  create_tries: number;
+  publish_tries: number;
+  attempted_at: number | null;
+  accepted: number;
+  note: string | null;
+}
+
+/** A post joined with what it needs to be published. */
+export interface WorkRow extends PostRow {
+  caption: string;
+  auto_shift: number;
+  v_status: string; v_token: string; v_error: string | null;
+  t_status: string; t_token: string; t_error: string | null;
+}
+
+/**
+ * Counts external requests and D1 queries: the free plan allows 50 of each per run.
+ * Each lane stops picking up work at its own cap and continues on the next minute.
+ */
+export class Run {
+  ext = 0;
+  sql = 0;
+  readonly env: Env;
+  readonly now: number;
+  private readonly maxExt: number;
+  private readonly maxSql: number;
+  constructor(env: Env, now: number, maxExt = 1000, maxSql = 1000) {
+    this.env = env; this.now = now; this.maxExt = maxExt; this.maxSql = maxSql;
+  }
+  get full() { return this.ext >= this.maxExt || this.sql >= this.maxSql; }
+  async fetch(url: string, init?: RequestInit, timeoutMs = 60_000): Promise<Response> {
+    this.ext++;
+    return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  }
+  stmt(sql: string, ...args: unknown[]) { return this.env.DB.prepare(sql).bind(...args); }
+  async all<T>(sql: string, ...args: unknown[]): Promise<T[]> { this.sql++; return (await this.stmt(sql, ...args).all<T>()).results; }
+  async first<T>(sql: string, ...args: unknown[]): Promise<T | null> { this.sql++; return this.stmt(sql, ...args).first<T>(); }
+  /** Returns how many rows changed. */
+  async exec(sql: string, ...args: unknown[]): Promise<number> { this.sql++; return (await this.stmt(sql, ...args).run()).meta.changes; }
+  async batch(stmts: D1PreparedStatement[]) { this.sql++; return this.env.DB.batch(stmts); }
+  event(level: 'info' | 'warn' | 'error', message: string, postId: string | null = null) {
+    return this.stmt('INSERT INTO events (at, post_id, level, message) VALUES (?, ?, ?, ?)', this.now, postId, level, message.slice(0, 4000));
+  }
+}
+
+export async function getSetting(run: Run, key: string) {
+  return (await run.first<{ value: string }>('SELECT value FROM settings WHERE key = ?', key))?.value ?? null;
+}
+export const putSetting = (run: Run, key: string, value: string) =>
+  run.stmt('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+
+/** Lease lock, so overlapping cron runs never work on the same thing. A crashed run frees itself after the lease. */
+export class Lock {
+  private owner = crypto.randomUUID();
+  private readonly run: Run;
+  private readonly name: string;
+  private readonly leaseMs: number;
+  constructor(run: Run, name: string, leaseMs: number) { this.run = run; this.name = name; this.leaseMs = leaseMs; }
+  async acquire() {
+    const now = Date.now();
+    return (await this.run.exec(
+      `INSERT INTO locks (name, until, owner) VALUES (?1, ?2, ?3)
+       ON CONFLICT(name) DO UPDATE SET until = excluded.until, owner = excluded.owner WHERE locks.until < ?4`,
+      this.name, now + this.leaseMs, this.owner, now)) === 1;
+  }
+  /** False = another run took over; stop working. */
+  async renew() {
+    return (await this.run.exec('UPDATE locks SET until = ? WHERE name = ? AND owner = ?', Date.now() + this.leaseMs, this.name, this.owner)) === 1;
+  }
+  release() { return this.run.exec('UPDATE locks SET until = 0 WHERE name = ? AND owner = ?', this.name, this.owner); }
+}

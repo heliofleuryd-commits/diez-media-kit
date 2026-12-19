@@ -1,0 +1,85 @@
+# Posting engine: setup
+
+Posts Reels from Google Drive to Instagram, then v1 to the Facebook Page one hour later. Runs on Cloudflare's free plan.
+Run every command from the `posting-engine` folder. Type secrets only into the prompt that `wrangler secret put` opens, never into a chat or a file.
+
+## 1. Cloudflare
+
+1. Create a free account at dash.cloudflare.com, then open **R2** once and complete its checkout (the free plan covers 10 GB; Cloudflare may ask for a card).
+2. Log in from this computer:
+   ```powershell
+   npx wrangler login
+   ```
+3. Create the storage and the database:
+   ```powershell
+   npx wrangler r2 bucket create diez-posting
+   ```
+   ```powershell
+   npx wrangler d1 create diez-posting
+   ```
+   Copy the `database_id` it prints into `wrangler.jsonc`. If it offers to edit the config for you, say no.
+4. Create the tables, then deploy. It starts in **dry run**: nothing is posted.
+   ```powershell
+   npm run migrate
+   ```
+   ```powershell
+   npm run deploy
+   ```
+5. The deploy prints an address like `https://diez-posting-engine.NAME.workers.dev`. Put it in `WORKER_URL` in `wrangler.jsonc` (no slash at the end) and deploy again.
+6. Choose a password for the page: 12+ characters, not used anywhere else.
+   ```powershell
+   npx wrangler secret put UPLOAD_PASSWORD
+   ```
+
+## 2. Google Drive
+
+1. At console.cloud.google.com create a project, then in **APIs & Services > Library** enable the **Google Drive API**.
+2. Set up the **OAuth consent screen / Google Auth Platform**: app name "Diez upload", audience **External**.
+3. Set the publishing status to **In production**. This matters: in "Testing", Google ends the sign-in every 7 days. You don't need verification for an app only you use; Google just shows an "unverified app" warning when you connect.
+4. Create an **OAuth client ID** of type **Web application** with this redirect URI (your own address):
+   `https://diez-posting-engine.NAME.workers.dev/upload/oauth/google/callback`
+5. Store the two values:
+   ```powershell
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   ```
+   ```powershell
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+6. Open `WORKER_URL/upload`, log in and press **Connect Google Drive**. On the warning screen choose Advanced, then continue, and tick the Drive permission.
+
+The Drive sign-in is stored encrypted in the database, because a Worker can't write its own secrets.
+
+## 3. Meta
+
+1. business.facebook.com > **Settings > Users > System users**, in the diez.gg portfolio. Add one with the Admin role.
+2. **Assign assets**, full control for each: the Diez Page, the @diez.gg Instagram account, the Diez Uploader app.
+3. **Generate token**: app Diez Uploader, expiry **Never**, permissions `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`.
+   If `pages_manage_engagement` and `pages_read_user_content` are offered, tick them too: Meta's docs list them for setting a custom Facebook thumbnail. Without them the Reel still posts, and the queue says if the thumbnail failed.
+4. Store it:
+   ```powershell
+   npx wrangler secret put META_TOKEN
+   ```
+5. On the upload page press **Check Meta connection**. It should name the Diez Page and @diez.gg.
+
+## 4. Go live
+
+1. Put each video in its own folder under `GTA6/trial reels`, with `thumb.jpg` and `caption.txt`.
+2. Schedule one while still in dry run and read the Log at the bottom of the queue.
+3. Set `DRY_RUN` to `"false"` in `wrangler.jsonc` and deploy. Dry-run posts are never sent afterwards.
+4. Schedule **one** version. Check on Instagram: public, a Reel, on the main grid, right cover. One hour later check the Facebook Page the same way.
+5. In Vercel add the environment variable `POSTING_ENGINE_URL` with the Worker address and redeploy. `diez.gg/upload` then opens this page instead of the old uploader.
+
+## How it behaves
+
+- **Videos:** Instagram's limits are 300 MB and 15 minutes. Facebook Reels must be 3 to 90 seconds; a longer v1 goes to Instagram only, and the page says so before you schedule.
+- **File names:** the number at the end is the version (`MONEY GLITCH 12.mp4`, `CRIM v2.mp4`). Only v1 goes to Facebook, even if you didn't tick it.
+- **Timing:** files are copied from Drive up to 90 minutes before their slot, so leave them in Drive until then. The first post must be at least 15 minutes away. A post that isn't ready 30 minutes after its slot fails instead of going out late.
+- **Duplicates:** the same file can't be scheduled twice, and a folder goes to Facebook once. After an unclear answer the engine checks whether the post went out before it tries again.
+- **Retries:** a failed step is retried once. After that the post shows Failed with the reason and a Retry button.
+- **Queue stopped:** a dead token or an account restriction stops everything. Fix it, then press **Check and resume**.
+
+## For developers
+
+- `npm test` runs the real Worker against fake Drive and Meta servers. `node test/demo.ts` opens the page with made-up videos at http://localhost:8787/upload.
+- `src/engine.ts` publishes, `src/copy.ts` moves files from Drive to R2, `src/schedule.ts` is what the page calls. A new platform is one file in `src/platforms/` plus a line in `engine.ts`.
+- Meta rules were checked against Graph API v27.0 docs on 19 Dec 2026.

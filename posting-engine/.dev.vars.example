@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local testing only. On Cloudflare use: npx wrangler secret put NAME
+UPLOAD_PASSWORD=
+META_TOKEN=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Optional: the "Connect Google Drive" button stores this for you (encrypted)
+GOOGLE_REFRESH_TOKEN=
+WORKER_URL=http://localhost:8787

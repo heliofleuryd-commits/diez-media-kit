@@ -1,0 +1,20 @@
+{
+  "name": "diez-posting-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply diez-posting --local",
+    "migrate": "wrangler d1 migrations apply diez-posting --remote",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 test/unit.test.ts test/e2e.test.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^24",
+    "typescript": "^5",
+    "wrangler": "^4.176.0"
+  }
+}
