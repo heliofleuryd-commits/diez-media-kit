@@ -48,7 +48,7 @@ describe('posting engine', () => {
     assert.equal((await w.call('state', undefined, { cookie: 'admin_token=good.admin.token' })).status, 200, 'the diez.gg admin login works');
     assert.equal((await w.call('state', undefined, { cookie: 'admin_token=bad.admin.token' })).status, 401);
     assert.equal((await w.call('cancel', { id: 'x' }, { cookie: 'admin_token=good.admin.token', 'X-Diez': '' })).status, 400);
-    assert.equal((await w.call('root')).data.path.at(-1).id, root);
+    assert.equal((await w.call('root')).data.path.at(-1).id, gta);
   });
 
   test('blocks bad folders and bad videos with a clear reason', async () => {
@@ -120,6 +120,13 @@ describe('posting engine', () => {
     assert.equal(await statuses(changed), 'f:failed i:posted');
     assert.equal(livePosts(tags).length, 1);
     assert.equal(f.fbPosts.filter(p => p.description === 'TAGS title\n\n#GTA6 #ViceCity').length, 1);
+  });
+
+  test('a folder lists the newest uploads first', async () => {
+    const id = f.folder('LOOSE', root), now = Date.now();
+    for (const [name, age] of [['3 CARS 1.mp4', 19 * DAY], ['FOCUS 1.mp4', 2 * MIN], ['FOCUS 2.mp4', MIN]] as const) f.add(id, name, mp4({ seed: ++seed % 250 })).created = now - age;
+    const { videos } = (await w.call(`folder?id=${id}`)).data;
+    assert.deepEqual(videos.map((v: any) => [v.name, v.base, now - v.uploaded]), [['FOCUS 2.mp4', 'focus', MIN], ['FOCUS 1.mp4', 'focus', 2 * MIN], ['3 CARS 1.mp4', '3 cars', 19 * DAY]]);
   });
 
   test('peak times: free slots only', async () => {

@@ -42,6 +42,12 @@ section { background: var(--panel); border: 1px solid var(--line); border-radius
 #folder > .good { margin-bottom: 12px; }
 .folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-bottom: 14px; }
 .folders button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.range button span { color: var(--dim); }
+.range button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.range label { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: 13px; }
+.range input { color: var(--text); color-scheme: dark; }
+.video { margin-top: 14px; }
 .assets { display: flex; gap: 14px; margin-bottom: 14px; }
 .assets img { width: 90px; aspect-ratio: 9/16; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); flex: none; }
 .caption { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; flex: 1; min-width: 0; font-size: 14px; }

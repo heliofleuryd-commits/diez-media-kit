@@ -84,6 +84,25 @@ let picks = new Map(); // fileId -> { on, trial }
 let checks = new Map(); // fileId -> result, or 'loading'
 let nextStart = null;
 
+// Which uploads to show: a number of days, 'all', or one UK date. Every visit starts with the last 24 hours.
+let range = '1';
+const RANGES = [['1', 'Last 24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
+const inRange = (x, r) => r === 'all' || (r.includes('-') ? toInput(x.uploaded).startsWith(r) : x.uploaded > Date.now() - r * 86_400_000);
+const shown = () => view.videos.filter(x => inRange(x, range));
+const v1Of = base => view.videos.find(x => x.version === 1 && x.base === base);
+
+/** Ticks every unused version of one video, and nothing else. */
+function pickVideo(base) {
+  const show = new Set(shown());
+  for (const x of view.videos) picks.get(x.id).on = show.has(x) && x.base === base && !x.used && !(checks.get(x.id)?.errors?.length);
+}
+function setRange(r) {
+  range = r;
+  pickVideo((shown().find(x => !x.used) ?? {}).base);
+  renderFolder();
+  runChecks();
+}
+
 function crumbs() {
   $('crumbs').replaceChildren(...path.flatMap((p, i) => [
     i ? '/' : '', h('button', { class: 'link', onclick: () => { path = path.slice(0, i + 1); open(); }, 'aria-current': i === path.length - 1 && 'page' }, p.name),
@@ -99,14 +118,15 @@ async function open() {
     const v = await api(`folder?id=${encodeURIComponent(id)}`);
     if (path.at(-1).id !== id) return; // Another folder was opened meanwhile
     view = v;
-    for (const x of v.videos) picks.set(x.id, { on: !x.used, trial: false });
-    renderFolder();
-    runChecks(v);
+    for (const x of v.videos) picks.set(x.id, { on: false, trial: false });
+    setRange(range);
   } catch (err) { $('folder').replaceChildren(h('p', { class: 'bad' }, err.message)); }
 }
 
-async function runChecks(v) {
-  const todo = v.videos.filter(x => !x.used || x.version === 1);
+/** Checks the ticked videos, and the v1 that would go to Facebook. */
+async function runChecks() {
+  const v = view, on = v.videos.filter(x => picks.get(x.id).on);
+  const todo = [...new Set([...on, ...on.map(x => v1Of(x.base))])].filter(x => x && !checks.has(x.id));
   for (const x of todo) checks.set(x.id, 'loading');
   renderChecks();
   const worker = async () => {
@@ -133,6 +153,18 @@ function renderFolder() {
     return $('folder').replaceChildren(...out);
   }
 
+  const list = shown(), typed = $('start')?.value;
+  out.push(h('div', { class: 'range', role: 'group', 'aria-label': 'Uploaded' },
+    RANGES.map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(range === r), onclick: () => setRange(r) },
+      label, ' ', h('span', { class: 'num' }, String(v.videos.filter(x => inRange(x, r)).length)))),
+    h('label', {}, 'Uploaded on', h('input', { type: 'date', value: range.includes('-') ? range : '', onchange: e => setRange(e.target.value || '1') }))));
+  if (!list.length) {
+    const day = toInput(v.videos[0].uploaded).slice(0, 10);
+    out.push(h('p', {}, `No reels here from ${range.includes('-') ? 'that day' : range === '1' ? 'the last 24 hours' : `the last ${range} days`}. The newest is ${v.videos[0].name}, uploaded ${when(v.videos[0].uploaded)}.`),
+      h('button', { type: 'button', onclick: () => setRange(day) }, 'Show that day'));
+    return $('folder').replaceChildren(...out);
+  }
+
   out.push(h('div', { class: 'assets' },
     v.thumb && h('img', { src: `/upload/api/thumb?id=${encodeURIComponent(v.thumb.id)}`, alt: 'Thumbnail' }),
     h('div', { class: 'caption', tabindex: 0 },
@@ -142,19 +174,26 @@ function renderFolder() {
       v.captionErrors.map(e => h('p', { class: 'bad' }, e)),
       (v.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)))));
 
-  out.push(h('ul', { class: 'versions' }, v.videos.map(x => h('li', {},
+  // One block per video, the one with the newest upload first
+  const bases = [...new Set(list.map(x => x.base))];
+  for (const base of bases) {
+    const group = list.filter(x => x.base === base);
+    if (bases.length > 1) out.push(h('div', { class: 'row head video' }, h('h3', {}, `${base.toUpperCase() || 'Untitled'} (${group.length})`),
+      group.some(x => !x.used) && h('button', { type: 'button', class: 'link', onclick: () => { pickVideo(base); renderChecks(); runChecks(); } }, 'Select only this')));
+    out.push(h('ul', { class: 'versions' }, group.map(x => h('li', {},
     h('label', { class: 'tick' },
-      h('input', { type: 'checkbox', id: `on-${x.id}`, onchange: e => { picks.get(x.id).on = e.target.checked; renderChecks(); } }),
+      h('input', { type: 'checkbox', id: `on-${x.id}`, onchange: e => { picks.get(x.id).on = e.target.checked; renderChecks(); runChecks(); } }),
       h('span', {}, x.name, h('small', { id: `info-${x.id}` }))),
     h('label', { class: 'tick' },
       h('input', { type: 'checkbox', id: `trial-${x.id}`, onchange: e => { picks.get(x.id).trial = e.target.checked; } }), h('span', {}, 'Trial'))))));
+  }
 
   const start = nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000;
   out.push(h('form', { class: 'form', onsubmit: submit, novalidate: true },
     h('div', { class: 'row' },
       h('label', {}, 'Timing', h('select', { id: 'timing', onchange: summary },
         h('option', { value: 'peak' }, 'Peak times (15, 17, 19, 21, 23)'), h('option', { value: 'gap' }, 'Fixed gap'))),
-      h('label', {}, h('span', { id: 'start-label' }, 'First post (UK time)'), h('input', { type: 'datetime-local', id: 'start', value: toInput(start), oninput: summary, required: true })),
+      h('label', {}, h('span', { id: 'start-label' }, 'First post (UK time)'), h('input', { type: 'datetime-local', id: 'start', value: typed ?? toInput(start), oninput: summary, required: true })),
       h('label', { id: 'gap-box' }, 'Gap (minutes)', h('input', { type: 'number', id: 'gap', min: 1, max: 1440, value: localStorage.gap ?? '30', oninput: summary, required: true })),
       h('button', { class: 'primary', id: 'go' }, 'Schedule')),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', id: 'shift' }), h('span', {}, 'If the 24-hour limit is hit, move posts to the next free slot')),
@@ -167,7 +206,7 @@ function renderFolder() {
 
 function renderChecks() {
   if (!view || !$('go')) return;
-  for (const x of view.videos) {
+  for (const x of shown()) {
     const pick = picks.get(x.id), c = checks.get(x.id), box = $(`on-${x.id}`);
     const bad = c !== 'loading' && c?.errors.length;
     box.checked = pick.on;
@@ -175,7 +214,7 @@ function renderChecks() {
     $(`trial-${x.id}`).disabled = box.disabled;
     const info = c?.info;
     $(`info-${x.id}`).replaceChildren(
-      h('span', { class: 'dim num' }, [mb(x.size), info && `${Math.round(info.duration)}s`, c === 'loading' && 'checking…', x.ownThumb && 'own thumbnail'].filter(Boolean).join(', ')),
+      h('span', { class: 'dim num' }, [`Uploaded ${when(x.uploaded)}`, mb(x.size), info && `${Math.round(info.duration)}s`, c === 'loading' && 'checking…', x.ownThumb && 'own thumbnail'].filter(Boolean).join(', ')),
       x.used ? h('small', { class: 'dim' }, x.used.status === 'posted' ? `Posted ${when(x.used.published_at)}` : 'Already in the queue') : '',
       ...(bad ? c.errors.map(e => h('small', { class: 'bad' }, e)) : []),
       ...(c && c !== 'loading' && !x.used ? c.warnings.map(e => h('small', { class: 'warn' }, e)) : []));
@@ -189,9 +228,15 @@ function summary() {
   const peak = $('timing').value === 'peak';
   $('gap-box').hidden = peak;
   $('start-label').textContent = peak ? 'From (UK time)' : 'First post (UK time)';
-  $('go').disabled = !chosen.length || loading || view.caption === null;
+  const bases = new Set(chosen.map(x => x.base)), mixed = bases.size > 1;
+  $('go').disabled = !chosen.length || mixed || loading || view.caption === null;
   $('go').textContent = chosen.length ? `Schedule ${chosen.length}` : 'Schedule';
-  const v1 = view.videos.find(x => x.version === 1), c = v1 && checks.get(v1.id);
+  if (!chosen.length || mixed) {
+    $('summary').textContent = mixed ? 'Schedule one video at a time: tick versions of the same video.' : 'Tick the versions to schedule.';
+    $('summary').className = mixed ? 'warn' : 'dim';
+    return;
+  }
+  const v1 = v1Of(chosen[0].base), c = v1 && checks.get(v1.id);
   const v1Thumb = v1 && (v1.ownThumb || (view.thumb && !view.thumb.errors.length));
   const fb = view.onFacebook ? 'Facebook already has this video.'
     : !v1 ? 'There is no v1 here, so nothing goes to Facebook.'

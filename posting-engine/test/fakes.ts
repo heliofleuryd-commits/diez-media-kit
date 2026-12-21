@@ -27,7 +27,7 @@ export function mp4(o: { seconds?: number; size?: number; fps?: number; width?: 
   return new Uint8Array(Buffer.concat(moovLast ? [ftyp, mdat, moov] : [ftyp, moov, mdat]));
 }
 
-export interface FakeFile { id: string; parent: string; name: string; mime: string; data: Uint8Array; size?: number; trashed?: boolean }
+export interface FakeFile { id: string; parent: string; name: string; mime: string; data: Uint8Array; size?: number; trashed?: boolean; created?: number }
 interface Container { id: string; params: Record<string, string>; status: string; polls: number; sha?: string }
 interface FbVideo { id: string; status: string; sha?: string; cover: boolean; description?: string }
 
@@ -86,7 +86,7 @@ export class Fakes {
   }
 
   private meta(f: FakeFile) {
-    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
+    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
   }
   private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void) {
     if (q.headers.authorization !== 'Bearer drive-access') return send({ error: { message: 'no' } }, 401);

@@ -8,14 +8,14 @@ export class DriveError extends Error {
 }
 
 export interface DriveFile {
-  id: string; name: string; mimeType: string; size?: string; md5Checksum?: string;
+  id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; createdTime?: string;
   imageMediaMetadata?: { width?: number; height?: number };
 }
 interface TokenAnswer { access_token?: string; refresh_token?: string; scope?: string; expires_in?: number; error?: string }
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const GDOC = 'application/vnd.google-apps.document';
-const FIELDS = 'id,name,mimeType,size,md5Checksum,imageMediaMetadata(width,height)';
+const FIELDS = 'id,name,mimeType,size,md5Checksum,createdTime,imageMediaMetadata(width,height)';
 const api = (env: Env) => env.GOOGLE_API_BASE || 'https://www.googleapis.com';
 const callback = (env: Env) => `${env.WORKER_URL}/upload/oauth/google/callback`;
 

@@ -46,7 +46,8 @@ function withVersions(videos: DriveFile[]) {
   }).sort((a, b) => (a.version ?? 999) - (b.version ?? 999));
 }
 
-// ---- One folder, for the page ----
+// ---- One folder, for the page: newest uploads first ----
+const uploaded = (f: DriveFile) => Date.parse(f.createdTime ?? '') || 0;
 export async function folderView(run: Run, id: string) {
   const c = await folderContents(run, id);
   const videos = withVersions(c.videos);
@@ -57,9 +58,9 @@ export async function folderView(run: Run, id: string) {
   const onFacebook = videos.length ? await run.first<{ status: string }>(`SELECT status FROM posts WHERE unique_key = ? AND ${ACTIVE}`, `${prefix}fb:${id}`) : null;
   const caption = c.caption ? await readCaption(run, c.caption) : null;
   return {
-    folders: c.folders.map(f => ({ id: f.id, name: f.name })),
-    videos: videos.map(({ f, version }) => ({
-      id: f.id, name: f.name, version, size: Number(f.size ?? 0),
+    folders: c.folders.sort((a, b) => uploaded(b) - uploaded(a)).map(f => ({ id: f.id, name: f.name })),
+    videos: videos.sort((a, b) => uploaded(b.f) - uploaded(a.f)).map(({ f, base, version }) => ({
+      id: f.id, name: f.name, base, version, uploaded: uploaded(f), size: Number(f.size ?? 0),
       ownThumb: thumbFor(f, c.images, null)?.id ?? null,
       used: used.find(u => u.video_md5 === f.md5Checksum) ?? null,
     })),

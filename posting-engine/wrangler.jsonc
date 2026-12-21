@@ -27,7 +27,7 @@
     "FB_PAGE_ID": "661815067009245",
     "IG_USER_ID": "17841469581599896",
     // Folder the page opens first, from My Drive
-    "DRIVE_ROOT_PATH": "GTA6/trial reels"
+    "DRIVE_ROOT_PATH": "GTA6"
   },
   "observability": { "enabled": true }
 }
