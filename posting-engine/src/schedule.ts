@@ -35,6 +35,12 @@ export async function checkVideo(run: Run, f: DriveFile): Promise<Check> {
 }
 export const checkById = async (run: Run, id: unknown) => checkVideo(run, await fileMeta(run, assertId(id)));
 
+type Folder = Awaited<ReturnType<typeof folderContents>>;
+/** "FOCUS MODE.jpg" and "FOCUS MODE.txt" belong to every FOCUS MODE version; thumb.jpg and caption.txt to the whole folder. */
+const named = (files: DriveFile[], base: string) => base ? files.find(f => stem(f.name).trim().toLowerCase() === base) ?? null : null;
+const coverOf = (c: Folder, base: string) => named(c.images, base) ?? c.thumb;
+const captionOf = (c: Folder, base: string) => named(c.texts, base) ?? c.caption;
+
 const thumbFor = (video: DriveFile, images: DriveFile[], shared: DriveFile | null) =>
   images.find(i => stem(i.name).toLowerCase() === stem(video.name).toLowerCase() || i.name.toLowerCase() === `${video.name.toLowerCase()}.jpg`) ?? shared;
 
@@ -55,8 +61,15 @@ export async function folderView(run: Run, id: string) {
   const used = videos.length ? await run.all<{ video_md5: string; status: string; due_at: number; published_at: number | null }>(
     `SELECT video_md5, status, due_at, published_at FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}
        AND video_md5 IN (SELECT value FROM json_each(?))`, isDry(run.env) ? 1 : 0, JSON.stringify(videos.map(v => v.f.md5Checksum ?? ''))) : [];
-  const onFacebook = videos.length ? await run.first<{ status: string }>(`SELECT status FROM posts WHERE unique_key = ? AND ${ACTIVE}`, `${prefix}fb:${id}`) : null;
-  const caption = c.caption ? await readCaption(run, c.caption) : null;
+  const onFacebook = new Set((await run.all<{ unique_key: string }>(`SELECT unique_key FROM posts WHERE platform = 'facebook' AND ${ACTIVE} AND substr(unique_key, 1, ?1) = ?2`,
+    `${prefix}fb:${id}:`.length, `${prefix}fb:${id}:`)).map(p => p.unique_key.slice(`${prefix}fb:${id}:`.length)));
+  const kit = (base: string) => {
+    const t = coverOf(c, base);
+    return {
+      thumb: t && { id: t.id, ...checkThumb({ size: Number(t.size ?? 0), ...t.imageMediaMetadata }) },
+      captionId: captionOf(c, base)?.id ?? null, onFacebook: onFacebook.has(base),
+    };
+  };
   return {
     folders: c.folders.sort((a, b) => uploaded(b) - uploaded(a)).map(f => ({ id: f.id, name: f.name })),
     videos: videos.sort((a, b) => uploaded(b.f) - uploaded(a.f)).map(({ f, base, version }) => ({
@@ -64,10 +77,13 @@ export async function folderView(run: Run, id: string) {
       ownThumb: thumbFor(f, c.images, null)?.id ?? null,
       used: used.find(u => u.video_md5 === f.md5Checksum) ?? null,
     })),
-    thumb: c.thumb && { id: c.thumb.id, ...checkThumb({ size: Number(c.thumb.size ?? 0), ...c.thumb.imageMediaMetadata }) },
-    caption, captionErrors: caption === null ? [] : checkCaption(caption),
-    onFacebook: Boolean(onFacebook),
+    kits: Object.fromEntries([...new Set(videos.map(v => v.base))].map(b => [b, kit(b)])),
   };
+}
+
+export async function captionView(run: Run, id: string) {
+  const caption = await readCaption(run, await fileMeta(run, assertId(id)));
+  return { caption, errors: checkCaption(caption) };
 }
 
 // ---- Scheduling ----
@@ -99,19 +115,20 @@ export async function schedule(run: Run, input: ScheduleInput) {
   if (picked.length !== new Set(items.map(i => i.fileId)).size) throw new UserError('Some ticked files are no longer in this folder. Reload it.');
 
   const problems: string[] = [];
-  if (!c.caption) problems.push('caption.txt is missing from this folder.');
-  const caption = c.caption ? await readCaption(run, c.caption) : '';
-  if (c.caption) problems.push(...checkCaption(caption));
+  const base = picked[0].base, words = captionOf(c, base), cover = coverOf(c, base);
+  if (!words) problems.push(`No caption: ${base.toUpperCase() || 'caption'}.txt or caption.txt is missing from this folder.`);
+  const caption = words ? await readCaption(run, words) : '';
+  if (words) problems.push(...checkCaption(caption));
 
   const thumbs = new Map<string, DriveFile>();
   const noThumb: string[] = [];
   for (const v of picked) {
-    const t = thumbFor(v.f, c.images, c.thumb);
+    const t = thumbFor(v.f, c.images, cover);
     if (t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
   }
 
-  // One caption and one thumbnail per folder, so a second video in here would get the wrong ones
-  if (new Set(picked.map(v => v.base)).size > 1) problems.push('The ticked files look like versions of different videos. Put each video in its own folder.');
+  // One caption and one thumbnail per video, so a second video in here would get the wrong ones
+  if (new Set(picked.map(v => v.base)).size > 1) problems.push('The ticked files are versions of different videos. Schedule one video at a time.');
   if (new Set(picked.map(v => v.f.md5Checksum)).size < picked.length) problems.push('Two of the ticked files are identical.');
 
   for (const v of picked) problems.push(...(await checkVideo(run, v.f)).errors.map(e => `${v.f.name}: ${e}`));
@@ -123,16 +140,16 @@ export async function schedule(run: Run, input: ScheduleInput) {
   if (problems.length) throw new UserError(problems);
 
   // ---- Facebook: v1 only, once per video ----
-  const ones = all.filter(v => v.version === 1 && v.base === picked[0].base);
+  const ones = all.filter(v => v.version === 1 && v.base === base);
   let fb: typeof all[number] | null = null, fbNote = '';
   if (!ones.length) fbNote = 'no v1 in this folder';
   else if (ones.length > 1) fbNote = 'more than one file is called v1';
   else {
     const one = ones[0];
     const taken = await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND (unique_key = ? OR video_md5 = ?)`,
-      dry ? 1 : 0, `${prefix}fb:${folderId}`, one.f.md5Checksum);
+      dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`, one.f.md5Checksum);
     const check = await checkVideo(run, one.f);
-    const thumb = thumbFor(one.f, c.images, c.thumb);
+    const thumb = thumbFor(one.f, c.images, cover);
     if (taken) fbNote = 'already posted or queued there';
     else if (check.facebook.length || !check.info) fbNote = check.facebook.join('; ') || check.errors.join(' ');
     else if (!thumb || checkThumb({ size: Number(thumb.size ?? 0) }).errors.length) fbNote = 'v1 has no usable thumbnail';
@@ -155,7 +172,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const batchId = crypto.randomUUID();
   const assets = new Map<string, string>();
   const stmts = [run.stmt('INSERT INTO batches (id, folder_id, video_name, caption, auto_shift, dry_run, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    batchId, folderId, name, caption, input.autoShift ? 1 : 0, dry ? 1 : 0, run.now)];
+    batchId, folderId, new Set(all.map(v => v.base)).size > 1 ? base.toUpperCase() : name, caption, input.autoShift ? 1 : 0, dry ? 1 : 0, run.now)];
   const asset = (f: DriveFile, kind: 'video' | 'thumb') => {
     let id = assets.get(f.id);
     if (!id) {
@@ -172,7 +189,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
       crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now));
   };
   picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}`, items.find(x => x.fileId === v.f.id)?.trial === true, times[i], 'scheduled'));
-  if (fb) post('facebook', fb, `fb:${folderId}`, false, null, 'waiting');
+  if (fb) post('facebook', fb, `fb:${folderId}:${base}`, false, null, 'waiting');
   try { await run.batch(stmts); }
   catch (e) {
     if (/UNIQUE/.test((e as Error).message)) throw new UserError('One of these was just scheduled already. Reload the page.');

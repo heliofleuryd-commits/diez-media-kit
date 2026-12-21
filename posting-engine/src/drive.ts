@@ -127,6 +127,7 @@ export async function folderContents(run: Run, id: string) {
     folders: files.filter(f => f.mimeType === FOLDER),
     videos: files.filter(f => f.mimeType.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name)),
     images: files.filter(f => f.mimeType === 'image/jpeg'),
+    texts: files.filter(f => /\.txt$/i.test(f.name) && (f.mimeType === 'text/plain' || f.mimeType === GDOC)),
     thumb: files.find(f => named('thumb.jpg', 'thumb.jpeg')(f) && f.mimeType === 'image/jpeg') ?? null,
     // A caption saved through Claude's Drive connector can arrive as a Google Doc
     caption: files.find(named('caption.txt')) ?? files.find(f => named('caption')(f) && (f.mimeType === GDOC || f.mimeType === 'text/plain')) ?? null,

@@ -4,7 +4,7 @@ import { connectUrl, download, DriveError, finishConnect, folderName, rootPath }
 import { MetaError, verifyAccounts } from './meta.ts';
 import { publishLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
-import { cancelBatch, cancelPost, checkById, folderView, retime, schedule, state, UserError, type ScheduleInput } from './schedule.ts';
+import { cancelBatch, cancelPost, captionView, checkById, folderView, retime, schedule, state, UserError, type ScheduleInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30;
@@ -66,6 +66,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
       await run.exec("DELETE FROM settings WHERE key = 'drive_error'"); // Drive evidently works
       return json({ name: await folderName(run, id), ...view });
     }
+    case 'GET caption': return json(await captionView(run, url.searchParams.get('id') ?? ''));
     case 'GET thumb': {
       const res = await download(run, url.searchParams.get('id') ?? '');
       if (res.headers.get('Content-Type') !== 'image/jpeg') return json({ error: 'Not a JPEG' }, 400);

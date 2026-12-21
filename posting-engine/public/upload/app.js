@@ -112,7 +112,7 @@ function crumbs() {
 async function open() {
   const id = path.at(-1).id;
   crumbs();
-  view = null; picks = new Map(); checks = new Map();
+  view = null; picks = new Map(); checks = new Map(); captions = new Map();
   $('folder').replaceChildren(h('p', { class: 'dim' }, 'Loading from Google Drive…'));
   try {
     const v = await api(`folder?id=${encodeURIComponent(id)}`);
@@ -165,14 +165,7 @@ function renderFolder() {
     return $('folder').replaceChildren(...out);
   }
 
-  out.push(h('div', { class: 'assets' },
-    v.thumb && h('img', { src: `/upload/api/thumb?id=${encodeURIComponent(v.thumb.id)}`, alt: 'Thumbnail' }),
-    h('div', { class: 'caption', tabindex: 0 },
-      v.caption !== null ? v.caption : h('p', { class: 'bad' }, 'caption.txt is missing from this folder.'),
-      !v.thumb && h('p', { class: 'warn' }, 'thumb.jpg is missing. Instagram picks a cover itself; Facebook needs one.'),
-      (v.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
-      v.captionErrors.map(e => h('p', { class: 'bad' }, e)),
-      (v.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)))));
+  out.push(h('div', { class: 'assets', id: 'kit' }));
 
   // One block per video, the one with the newest upload first
   const bases = [...new Set(list.map(x => x.base))];
@@ -204,6 +197,27 @@ function renderFolder() {
   renderChecks();
 }
 
+/** The cover and caption of the video being scheduled. */
+let captions = new Map(); // Drive file ID -> { caption, errors }, or 'loading'
+function renderKit(base) {
+  const k = view.kits[base], file = base?.toUpperCase();
+  if (!k) return $('kit').replaceChildren();
+  const c = captions.get(k.captionId);
+  if (k.captionId && !c) {
+    const v = view;
+    captions.set(k.captionId, 'loading');
+    api(`caption?id=${encodeURIComponent(k.captionId)}`).catch(e => ({ caption: null, errors: [e.message] })).then(r => { captions.set(k.captionId, r); if (view === v) renderChecks(); });
+  }
+  $('kit').replaceChildren(...[
+    k.thumb && h('img', { src: `/upload/api/thumb?id=${encodeURIComponent(k.thumb.id)}`, alt: 'Cover' }),
+    h('div', { class: 'caption', tabindex: 0 },
+      !k.captionId ? h('p', { class: 'bad' }, `No caption yet: ${file ? `${file}.txt` : 'caption.txt'} is missing from this folder.`) : c?.caption ?? h('p', { class: 'dim' }, c?.errors ? '' : 'Loading the caption…'),
+      !k.thumb && h('p', { class: 'warn' }, `No cover yet: ${file ? `${file}.jpg` : 'thumb.jpg'} is missing. Instagram picks a cover itself; Facebook needs one.`),
+      (k.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
+      (c?.errors ?? []).map(e => h('p', { class: 'bad' }, e)),
+      (k.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)))].filter(Boolean));
+}
+
 function renderChecks() {
   if (!view || !$('go')) return;
   for (const x of shown()) {
@@ -229,23 +243,24 @@ function summary() {
   $('gap-box').hidden = peak;
   $('start-label').textContent = peak ? 'From (UK time)' : 'First post (UK time)';
   const bases = new Set(chosen.map(x => x.base)), mixed = bases.size > 1;
-  $('go').disabled = !chosen.length || mixed || loading || view.caption === null;
+  $('go').disabled = !chosen.length || mixed || loading || !captions.get(view.kits[chosen[0].base].captionId)?.caption;
   $('go').textContent = chosen.length ? `Schedule ${chosen.length}` : 'Schedule';
+  renderKit(chosen.length && !mixed ? chosen[0].base : undefined);
   if (!chosen.length || mixed) {
     $('summary').textContent = mixed ? 'Schedule one video at a time: tick versions of the same video.' : 'Tick the versions to schedule.';
     $('summary').className = mixed ? 'warn' : 'dim';
     return;
   }
-  const v1 = v1Of(chosen[0].base), c = v1 && checks.get(v1.id);
-  const v1Thumb = v1 && (v1.ownThumb || (view.thumb && !view.thumb.errors.length));
-  const fb = view.onFacebook ? 'Facebook already has this video.'
+  const kit = view.kits[chosen[0].base], v1 = v1Of(chosen[0].base), c = v1 && checks.get(v1.id);
+  const v1Thumb = v1 && (v1.ownThumb || (kit.thumb && !kit.thumb.errors.length));
+  const fb = kit.onFacebook ? 'Facebook already has this video.'
     : !v1 ? 'There is no v1 here, so nothing goes to Facebook.'
     : c === 'loading' ? ''
     : !v1Thumb ? 'Not going to Facebook: v1 has no usable thumbnail.'
     : c?.facebook.length ? `Not going to Facebook: ${c.facebook.join('; ')}.`
     : 'v1 goes to Facebook 1 hour after the first Instagram post.';
   $('summary').textContent = [loading && 'Checking the videos…', fb].filter(Boolean).join(' ');
-  $('summary').className = v1 && (!v1Thumb || c?.facebook?.length) && !view.onFacebook ? 'warn' : 'dim';
+  $('summary').className = v1 && (!v1Thumb || c?.facebook?.length) && !kit.onFacebook ? 'warn' : 'dim';
 }
 
 async function submit(e) {

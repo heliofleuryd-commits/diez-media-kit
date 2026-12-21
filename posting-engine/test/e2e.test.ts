@@ -129,6 +129,32 @@ describe('posting engine', () => {
     assert.deepEqual(videos.map((v: any) => [v.name, v.base, now - v.uploaded]), [['FOCUS 2.mp4', 'focus', MIN], ['FOCUS 1.mp4', 'focus', 2 * MIN], ['3 CARS 1.mp4', '3 cars', 19 * DAY]]);
   });
 
+  test('loose videos in one folder each get their own cover, caption and Facebook post', async () => {
+    const id = f.folder('GTA6 LOOSE', root), at = slot(), text = (s: string) => new TextEncoder().encode(s);
+    const make = (name: string) => {
+      const file = f.add(id, `${name} 1.mp4`, mp4({ seed: ++seed % 250, size: 100_000 + seed }));
+      f.add(id, `${name}.jpg`, new Uint8Array(5000).fill(seed), 'image/jpeg');
+      f.add(id, `${name}.txt`, text(`${name} caption`), 'text/plain');
+      f.add(id, `${name}.about.txt`, text('not for posting'), 'text/plain');
+      return { id, files: [file], caption: `${name} caption` };
+    };
+    const a = make('FOCUS MODE'), b = make('BP ROLLS'), bare = f.add(id, 'NOTHING 1.mp4', mp4({ seed: ++seed % 250 }));
+    const { kits } = (await w.call(`folder?id=${id}`)).data;
+    assert.equal((await w.call(`caption?id=${kits['focus mode'].captionId}`)).data.caption, a.caption);
+    assert.equal(kits.nothing.captionId, null);
+    assert.match((await plan({ id, files: [bare], caption: '' }, at)).data.problems.join(), /NOTHING\.txt/);
+    for (const v of [a, b]) { const r = await plan(v, at); assert.equal(r.status, 200); assert.equal(r.data.facebook, null); }
+    await run(at - 92 * MIN, at + 65 * MIN);
+    for (const v of [a, b]) {
+      assert.equal(livePosts(v).length, 1); assert.equal(fbPosts(v).length, 1);
+      const sent = f.containers.get(livePosts(v)[0].container)!.params;
+      assert.ok(sent.cover_url);
+      // Unticked in Instagram's terms: no AI label, no paid partnership, not a trial
+      assert.deepEqual(Object.keys(sent).filter(k => /ai_gen|paid|branded|trial/.test(k)), []);
+    }
+    assert.equal((await w.call(`folder?id=${id}`)).data.kits['bp rolls'].onFacebook, true);
+  });
+
   test('peak times: free slots only', async () => {
     const a = video('PEAKA', 2), b = video('PEAKB', 2), at = slot(); // noon UTC
     assert.equal((await plan(a, at, { peak: true })).status, 200);
