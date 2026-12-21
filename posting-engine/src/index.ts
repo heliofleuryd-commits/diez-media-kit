@@ -11,9 +11,25 @@ const SESSION_DAYS = 30;
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
+/** The diez.gg admin login works here too. Only the site can check it, so ask the site and remember a yes for a minute. */
+let admin: { token: string; until: number } | null = null;
+async function isAdmin(req: Request, env: Env) {
+  const token = req.headers.get('Cookie')?.match(/(?:^|; )admin_token=([\w.-]+)/)?.[1];
+  if (!token || !env.SITE_URL) return false;
+  if (admin?.token === token && admin.until > Date.now()) return true;
+  try {
+    const res = await fetch(`${env.SITE_URL}/api/admin/session`, {
+      headers: { Cookie: `admin_token=${token}` }, redirect: 'manual', signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status !== 200 || (await res.json<{ ok?: boolean }>()).ok !== true) return false;
+  } catch { return false; }
+  admin = { token, until: Date.now() + 60_000 };
+  return true;
+}
+
 async function loggedIn(req: Request, env: Env) {
   const [exp, sig] = (req.headers.get('Cookie')?.match(new RegExp(`(?:^|; )${COOKIE}=([\\w.]+)`))?.[1] ?? '').split('.');
-  return Boolean(env.UPLOAD_PASSWORD && sig && Number(exp) > Date.now() && await safeEqual(sig, await sign(env.UPLOAD_PASSWORD, exp)));
+  return Boolean(env.UPLOAD_PASSWORD && sig && Number(exp) > Date.now() && await safeEqual(sig, await sign(env.UPLOAD_PASSWORD, exp))) || isAdmin(req, env);
 }
 const cookie = (req: Request, value: string, maxAge: number) =>
   `${COOKIE}=${value}; Path=/upload; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(req.url).hostname === 'localhost' ? '' : '; Secure'}`;

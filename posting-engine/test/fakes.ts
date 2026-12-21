@@ -75,6 +75,9 @@ export class Fakes {
     const body = Buffer.concat(chunks).toString('latin1');
     const url = new URL(q.url!, this.url), path = url.pathname;
     const send = (j: unknown, status = 200) => { s.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(j)); };
+    // The diez.gg site
+    if (path === '/upload') return send({});
+    if (path === '/api/admin/session') { const ok = q.headers.cookie === 'admin_token=good.admin.token'; return send({ ok }, ok ? 200 : 401); }
     if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly' });
     if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send);
     this.metaCalls.push(`${q.method} ${path}`);

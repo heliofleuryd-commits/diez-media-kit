@@ -45,6 +45,9 @@ describe('posting engine', () => {
     assert.equal((await w.call('cancel', { id: 'x' }, { 'X-Diez': '' })).status, 400);
     assert.equal((await w.call('state', undefined, { cookie: 'diez_upload=9999999999999.abc' })).status, 401);
     assert.equal((await fetch(`${w.url}/media/${'a'.repeat(48)}.mp4`)).status, 404);
+    assert.equal((await w.call('state', undefined, { cookie: 'admin_token=good.admin.token' })).status, 200, 'the diez.gg admin login works');
+    assert.equal((await w.call('state', undefined, { cookie: 'admin_token=bad.admin.token' })).status, 401);
+    assert.equal((await w.call('cancel', { id: 'x' }, { cookie: 'admin_token=good.admin.token', 'X-Diez': '' })).status, 400);
     assert.equal((await w.call('root')).data.path.at(-1).id, root);
   });
 

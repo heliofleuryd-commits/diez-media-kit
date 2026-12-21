@@ -23,7 +23,7 @@ Run every command from the `posting-engine` folder. Type secrets only into the p
    npm run deploy
    ```
 5. The deploy prints an address like `https://diez-posting-engine.NAME.workers.dev`. Put it in `WORKER_URL` in `wrangler.jsonc` (no slash at the end) and deploy again.
-6. Choose a password for the page: 12+ characters, not used anywhere else.
+6. The page opens with the diez.gg admin login. Also choose a password of its own, as a spare: 12+ characters, not used anywhere else.
    ```powershell
    npx wrangler secret put UPLOAD_PASSWORD
    ```
