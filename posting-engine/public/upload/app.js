@@ -228,7 +228,6 @@ const OPEN = ['waiting', 'scheduled', 'preparing', 'ready'];
 function postRow(p) {
   const [label, tone] = STATUS[p.status];
   const detail = p.status === 'waiting' ? '1 hour after the first Instagram post'
-    : p.status === 'scheduled' && p.copy_status === 'copying' ? 'copying from Drive'
     : p.status === 'preparing' ? 'being processed' : p.status === 'ready' ? 'ready to go' : '';
   const at = p.published_at ?? p.due_at;
   const canMove = ['scheduled', 'preparing', 'ready', 'failed', 'blocked'].includes(p.status);

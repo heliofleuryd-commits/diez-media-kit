@@ -1,9 +1,10 @@
 export interface Env {
   DB: D1Database;
-  BUCKET: R2Bucket;
   ASSETS: Fetcher;
   DRY_RUN: string;
   WORKER_URL: string;
+  /** Where people open the page. The site passes /upload on to the Worker. */
+  SITE_URL: string;
   GRAPH_VERSION: string;
   FB_PAGE_ID: string;
   IG_USER_ID: string;
@@ -30,11 +31,10 @@ export const FB_LIMIT = 30;
 export const FB_DELAY = HOUR;
 /** Start preparing a post at Meta this long before its slot. */
 export const PREPARE_LEAD = 25 * MIN;
-/** Start copying Drive -> R2 this long before the slot. Not at schedule time: 50 videos would overflow R2's free 10 GB. */
-export const COPY_LEAD = 90 * MIN;
+/** Check the files in Drive this long before the slot, so a problem shows up in time. */
+export const CHECK_LEAD = 90 * MIN;
 /** A post that still isn't ready this long after its slot fails instead of going out late. */
 export const LATE_GRACE = 30 * MIN;
-export const R2_CAP_BYTES = 9.5e9;
 
 /** Anything but an explicit "false" is a dry run. */
 export const isDry = (env: Env) => env.DRY_RUN !== 'false';
@@ -62,7 +62,7 @@ export interface WorkRow extends PostRow {
   caption: string;
   auto_shift: number;
   v_status: string; v_token: string; v_error: string | null;
-  t_status: string; t_token: string; t_error: string | null;
+  t_status: string; t_token: string; t_file_id: string; t_error: string | null;
 }
 
 /**

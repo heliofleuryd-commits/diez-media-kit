@@ -3,7 +3,7 @@ import { safeEqual, sign } from './crypto.ts';
 import { connectUrl, download, DriveError, finishConnect, folderName, rootPath } from './drive.ts';
 import { MetaError, verifyAccounts } from './meta.ts';
 import { publishLane } from './engine.ts';
-import { copyLane } from './copy.ts';
+import { filesLane, media } from './files.ts';
 import { cancelBatch, cancelPost, checkById, folderView, retime, schedule, state, UserError, type ScheduleInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
@@ -70,29 +70,6 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
   return json({ error: 'Not found' }, 404);
 }
 
-/** Where Meta fetches videos and covers. The long random name is the key; it stops working once the post is done. */
-async function media(req: Request, env: Env, path: string): Promise<Response> {
-  const token = path.match(/^\/media\/([0-9a-f]{48})\.(?:mp4|jpg)$/)?.[1];
-  if (!token || !['GET', 'HEAD'].includes(req.method)) return new Response('Not found', { status: 404 });
-  const head = await env.BUCKET.head(token);
-  if (!head) return new Response('Not found', { status: 404 });
-  const headers = new Headers({ 'Accept-Ranges': 'bytes', ETag: head.httpEtag, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
-  head.writeHttpMetadata(headers);
-  const m = req.headers.get('Range')?.match(/^bytes=(\d*)-(\d*)$/);
-  let start = 0, end = head.size - 1;
-  if (m && (m[1] || m[2])) {
-    if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); }
-    else start = Math.max(0, head.size - Number(m[2]));
-    if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${head.size}` } });
-    headers.set('Content-Range', `bytes ${start}-${end}/${head.size}`);
-  }
-  headers.set('Content-Length', String(end - start + 1));
-  const status = headers.has('Content-Range') ? 206 : 200;
-  if (req.method === 'HEAD') return new Response(null, { status, headers });
-  const obj = await env.BUCKET.get(token, { range: { offset: start, length: end - start + 1 } });
-  return obj ? new Response(obj.body, { status, headers }) : new Response('Not found', { status: 404 });
-}
-
 const PAGE_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff',
@@ -105,7 +82,7 @@ const notice = (text: string, status = 200) => new Response(
 async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   const run = new Run(env, Date.now());
-  if (path.startsWith('/media/')) return media(req, env, path);
+  if (path.startsWith('/media/')) return media(req, run, path);
   if (path.startsWith('/upload/api/')) {
     try { return await api(req, run, path.slice('/upload/api/'.length), url); }
     catch (e) {
@@ -126,7 +103,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!code) return notice('Google sign-in was cancelled. You can close this tab.', 400);
     try { await finishConnect(run, code, url.searchParams.get('state') ?? ''); }
     catch (e) { return notice(e instanceof DriveError ? e.message : 'Connecting failed. Try again.', 400); }
-    return notice('Google Drive is connected. Close this tab and reload the upload page.');
+    return Response.redirect(`${env.SITE_URL || env.WORKER_URL}/upload`, 302);
   }
   if (path === '/upload' || path === '/upload/') {
     const page = await env.ASSETS.fetch(new URL('/upload/index.html', url));
@@ -139,10 +116,10 @@ export default {
   fetch: handle,
   async scheduled(event, env) {
     const now = event.scheduledTime;
-    // Separate lanes: a long copy never delays a post
-    const publish = new Run(env, now, 20, 24), copy = new Run(env, now, 18, 16); // Together under the free plan's 50
-    const results = await Promise.allSettled([publishLane(publish), copyLane(copy)]);
-    if (publish.ext + copy.ext) console.log(`run: ${publish.ext + copy.ext} requests, ${publish.sql + copy.sql} queries`);
+    // Separate lanes: slow Drive answers never delay a post
+    const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16); // Together under the free plan's 50
+    const results = await Promise.allSettled([publishLane(publish), filesLane(files)]);
+    if (publish.ext + files.ext) console.log(`run: ${publish.ext + files.ext} requests, ${publish.sql + files.sql} queries`);
     for (const r of results) if (r.status === 'rejected') console.error('lane failed:', (r.reason as Error)?.message);
     if (new Date(now).getUTCHours() === 4 && new Date(now).getUTCMinutes() === 0) {
       await env.DB.prepare('DELETE FROM events WHERE at < ?').bind(now - 30 * 86_400_000).run();

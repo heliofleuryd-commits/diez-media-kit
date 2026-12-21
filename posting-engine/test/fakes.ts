@@ -115,7 +115,8 @@ export class Fakes {
   private async fbUpload(q: IncomingMessage, path: string, send: (j: unknown, st?: number) => void) {
     if (q.headers.authorization !== 'OAuth page-token') return send({ error: { code: 190, message: 'bad token' } }, 400);
     const v = this.fb.get(path.split('/').at(-1)!)!;
-    v.sha = await this.sha(q.headers.file_url as string);
+    try { v.sha = await this.sha(q.headers.file_url as string); }
+    catch { return send({ error: { code: 1, message: 'could not download the file' } }, 400); }
     v.status = 'uploaded';
     send({ success: true });
   }
@@ -134,8 +135,8 @@ export class Fakes {
     if (path === 'IGUSER/media') {
       const c: Container = { id: `C${++this.n}`, params: p, status: 'IN_PROGRESS', polls: 0 };
       this.containers.set(c.id, c);
-      c.sha = await this.sha(p.video_url);
-      await this.sha(p.cover_url);
+      try { c.sha = await this.sha(p.video_url); await this.sha(p.cover_url); }
+      catch { c.status = 'ERROR'; } // Meta answers with an ID anyway and reports the failed download later
       return send({ id: c.id });
     }
     if (path === 'IGUSER/media_publish') {

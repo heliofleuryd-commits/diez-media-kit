@@ -1,4 +1,5 @@
 import { FB_LIMIT, HOUR, type Run, type WorkRow } from '../env.ts';
+import { download } from '../drive.ts';
 import { graphGet, graphPost, MetaError, pageToken, rupload } from '../meta.ts';
 import { mediaUrl, ownCount, type Platform, type RemoteStatus } from './types.ts';
 
@@ -22,8 +23,7 @@ export function readStatus(s: VideoStatus): RemoteStatus {
 }
 
 async function setCover(run: Run, p: WorkRow, token: string) {
-  const img = await run.env.BUCKET.get(p.t_token);
-  if (!img) throw new MetaError('the image is missing from storage');
+  const img = await download(run, p.t_file_id);
   const form = new FormData();
   form.set('source', new File([await img.arrayBuffer()], 'thumb.jpg', { type: 'image/jpeg' }));
   form.set('is_preferred', 'true');

@@ -14,15 +14,15 @@
     "run_worker_first": ["/upload", "/upload/", "/upload/api/*", "/upload/oauth/*", "/media/*"]
   },
   "d1_databases": [
-    // database_id is filled in at deploy time (SETUP.md step 1). Local dev ignores it.
-    { "binding": "DB", "database_name": "diez-posting", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "diez-posting", "database_id": "9cf4821d-9434-4391-b07d-775daad4c31a" }
   ],
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "diez-posting" }],
   "vars": {
     // "true" = log what would be posted, call nothing at Meta. Set to "false" only when ready to go live.
     "DRY_RUN": "true",
     // The Worker's own https address, e.g. https://diez-posting-engine.<you>.workers.dev (no trailing slash)
-    "WORKER_URL": "",
+    "WORKER_URL": "https://diez-posting-engine.diez-posting-engine.workers.dev",
+    // Where the page is opened; next.config.mjs passes /upload on to this Worker
+    "SITE_URL": "https://www.diez.gg",
     "GRAPH_VERSION": "v27.0",
     "FB_PAGE_ID": "661815067009245",
     "IG_USER_ID": "17841469581599896",

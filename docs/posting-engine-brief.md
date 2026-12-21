@@ -45,6 +45,8 @@ App permissions already added (both use cases): `instagram_basic`, `instagram_co
 
 ## 5. Architecture (decided)
 
+> **Changed 21 Dec 2026:** no R2, because it needs a card on file. The Worker streams each file from Drive to Meta through a private link instead. Ignore the R2 parts below.
+
 - **Vercel Hobby can't do it:** its cron runs only once per day. Keep the diez.gg site on Vercel.
 - **Engine on Cloudflare (free plan):**
   - **Worker** with a **Cron Trigger every minute** → checks the queue, posts what's due.

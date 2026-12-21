@@ -1,20 +1,19 @@
-// Address of the posting engine (posting-engine/SETUP.md). Until it is set in Vercel, /upload keeps opening the old uploader.
-const engine = process.env.POSTING_ENGINE_URL;
+// diez.gg/upload is served by the scheduler in posting-engine/. It runs on Cloudflare because it needs a job every minute.
+// The old uploader stays at /admin/upload.
+const engine = process.env.POSTING_ENGINE_URL || 'https://diez-posting-engine.diez-posting-engine.workers.dev';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async redirects() {
     return [
       { source: '/thunderpick', destination: 'https://bit.ly/ThunderDiez', permanent: false },
-      // diez.gg/upload -> the Reels uploader (login required)
-      ...(engine ? [] : [{ source: '/upload', destination: '/admin/upload', permanent: false }]),
     ];
   },
   async rewrites() {
-    return engine ? [
+    return [
       { source: '/upload', destination: `${engine}/upload` },
       { source: '/upload/:path*', destination: `${engine}/upload/:path*` },
-    ] : [];
+    ];
   },
   transpilePackages: ['remotion', '@remotion/player'],
   typescript: { ignoreBuildErrors: true },

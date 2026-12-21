@@ -149,8 +149,8 @@ export async function readCaption(run: Run, f: DriveFile): Promise<string> {
 export const download = (run: Run, id: string) => get(run, `files/${assertId(id)}?alt=media&supportsAllDrives=true`);
 
 /** Streams one slice of a file; the body is never held in memory. */
-export async function downloadRange(run: Run, id: string, offset: number, length: number, total: number): Promise<ReadableStream> {
-  const res = await get(run, `files/${assertId(id)}?alt=media&supportsAllDrives=true`, { Range: `bytes=${offset}-${offset + length - 1}` }, 110_000);
+export async function downloadRange(run: Run, id: string, offset: number, length: number, total: number, timeoutMs = 110_000): Promise<ReadableStream> {
+  const res = await get(run, `files/${assertId(id)}?alt=media&supportsAllDrives=true`, { Range: `bytes=${offset}-${offset + length - 1}` }, timeoutMs);
   if (!res.body || (res.status !== 206 && length !== total)) throw new DriveError('Google Drive ignored the partial download request.');
   return res.body;
 }

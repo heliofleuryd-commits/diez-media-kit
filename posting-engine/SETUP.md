@@ -5,15 +5,12 @@ Run every command from the `posting-engine` folder. Type secrets only into the p
 
 ## 1. Cloudflare
 
-1. Create a free account at dash.cloudflare.com, then open **R2** once and complete its checkout (the free plan covers 10 GB; Cloudflare may ask for a card).
+1. Create a free account at dash.cloudflare.com. No card is needed: the engine doesn't use R2, the paid-signup storage.
 2. Log in from this computer:
    ```powershell
-   npx wrangler login
+   npx wrangler login --scopes account:read user:read workers:write workers_scripts:write workers_tail:read d1:write
    ```
-3. Create the storage and the database:
-   ```powershell
-   npx wrangler r2 bucket create diez-posting
-   ```
+3. Create the database:
    ```powershell
    npx wrangler d1 create diez-posting
    ```
@@ -45,7 +42,7 @@ Run every command from the `posting-engine` folder. Type secrets only into the p
    ```powershell
    npx wrangler secret put GOOGLE_CLIENT_SECRET
    ```
-6. Open `WORKER_URL/upload`, log in and press **Connect Google Drive**. On the warning screen choose Advanced, then continue, and tick the Drive permission.
+6. Open `diez.gg/upload`, log in and press **Connect Google Drive**. On the warning screen choose Advanced, then continue, and tick the Drive permission.
 
 The Drive sign-in is stored encrypted in the database, because a Worker can't write its own secrets.
 
@@ -67,13 +64,14 @@ The Drive sign-in is stored encrypted in the database, because a Worker can't wr
 2. Schedule one while still in dry run and read the Log at the bottom of the queue.
 3. Set `DRY_RUN` to `"false"` in `wrangler.jsonc` and deploy. Dry-run posts are never sent afterwards.
 4. Schedule **one** version. Check on Instagram: public, a Reel, on the main grid, right cover. One hour later check the Facebook Page the same way.
-5. In Vercel add the environment variable `POSTING_ENGINE_URL` with the Worker address and redeploy. `diez.gg/upload` then opens this page instead of the old uploader.
+
+`diez.gg/upload` opens this page: `next.config.mjs` passes it on to the Worker. The old uploader stays at `/admin/upload`. If the Worker's address ever changes, update it there, or set `POSTING_ENGINE_URL` in Vercel.
 
 ## How it behaves
 
 - **Videos:** Instagram's limits are 300 MB and 15 minutes. Facebook Reels must be 3 to 90 seconds; a longer v1 goes to Instagram only, and the page says so before you schedule.
 - **File names:** the number at the end is the version (`MONEY GLITCH 12.mp4`, `CRIM v2.mp4`). Only v1 goes to Facebook, even if you didn't tick it.
-- **Timing:** files are copied from Drive up to 90 minutes before their slot, so leave them in Drive until then. The first post must be at least 15 minutes away. A post that isn't ready 30 minutes after its slot fails instead of going out late.
+- **Timing:** nothing is copied. Instagram and Facebook download each file from Drive through the Worker, so leave a video's folder in Drive until all its posts are out, Facebook included. The files are checked 90 minutes before the slot. The first post must be at least 15 minutes away. A post that isn't ready 30 minutes after its slot fails instead of going out late.
 - **Duplicates:** the same file can't be scheduled twice, and a folder goes to Facebook once. After an unclear answer the engine checks whether the post went out before it tries again.
 - **Retries:** a failed step is retried once. After that the post shows Failed with the reason and a Retry button.
 - **Queue stopped:** a dead token or an account restriction stops everything. Fix it, then press **Check and resume**.
@@ -81,5 +79,5 @@ The Drive sign-in is stored encrypted in the database, because a Worker can't wr
 ## For developers
 
 - `npm test` runs the real Worker against fake Drive and Meta servers. `node test/demo.ts` opens the page with made-up videos at http://localhost:8787/upload.
-- `src/engine.ts` publishes, `src/copy.ts` moves files from Drive to R2, `src/schedule.ts` is what the page calls. A new platform is one file in `src/platforms/` plus a line in `engine.ts`.
+- `src/engine.ts` publishes, `src/files.ts` checks the Drive files and streams them to Meta, `src/schedule.ts` is what the page calls. A new platform is one file in `src/platforms/` plus a line in `engine.ts`.
 - Meta rules were checked against Graph API v27.0 docs on 19 Dec 2026.

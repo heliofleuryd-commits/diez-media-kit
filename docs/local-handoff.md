@@ -29,6 +29,8 @@ npm test
 
 ## 2. What to do now
 
+> **Changed 21 Dec 2026:** R2 was dropped, because it needs a card on file. Skip the R2 steps; `posting-engine/SETUP.md` is up to date. Risk 1 in section 4 (copying to R2) no longer applies: watch instead that Meta can download the video through the Worker.
+
 Follow `posting-engine/SETUP.md` in order. Where a step is in the browser, use Claude in Chrome. Where it is a command, run it in PowerShell from `posting-engine`.
 
 **Part 1, Cloudflare**

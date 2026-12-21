@@ -13,7 +13,7 @@ const live: Record<WorkRow['platform'], Platform> = { instagram, facebook };
 const WORK = `
   SELECT p.*, b.caption, b.auto_shift,
          v.status AS v_status, v.token AS v_token, v.error AS v_error,
-         t.status AS t_status, t.token AS t_token, t.error AS t_error
+         t.status AS t_status, t.token AS t_token, t.drive_file_id AS t_file_id, t.error AS t_error
   FROM posts p JOIN batches b ON b.id = p.batch_id
   JOIN assets v ON v.id = p.video_asset_id JOIN assets t ON t.id = p.thumb_asset_id
   WHERE p.dry_run = ?1 AND (p.next_check_at IS NULL OR p.next_check_at <= ?2)
@@ -87,9 +87,9 @@ async function step(run: Run, platform: Platform, p: WorkRow, dryRun: boolean) {
   if (!p.remote_id) {
     if (late) return fail(run, p, 'Missed its slot: the video wasn\'t ready in time. Pick a new time to try again.');
     if (!dryRun) {
-      if (p.v_status === 'failed') return fail(run, p, p.v_error ?? 'Copying the video from Drive failed');
-      if (p.t_status === 'failed') return fail(run, p, p.t_error ?? 'Copying the thumbnail from Drive failed');
-      if (p.v_status !== 'ready' || p.t_status !== 'ready') return; // The copy lane is still working on it
+      if (p.v_status === 'failed') return fail(run, p, p.v_error ?? 'Checking the video in Drive failed');
+      if (p.t_status === 'failed') return fail(run, p, p.t_error ?? 'Checking the thumbnail in Drive failed');
+      if (p.v_status !== 'ready' || p.t_status !== 'ready') return; // The files lane hasn't checked them yet
     }
     return create(run, platform, p);
   }

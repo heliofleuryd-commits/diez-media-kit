@@ -223,7 +223,7 @@ export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note,
-        b.video_name, b.folder_id, a.status AS copy_status FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets a ON a.id = p.video_asset_id
+        b.video_name, b.folder_id FROM posts p JOIN batches b ON b.id = p.batch_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 600`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),

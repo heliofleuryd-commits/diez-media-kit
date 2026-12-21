@@ -1,4 +1,4 @@
-// The real Worker, D1 and R2 (local), against fake Drive and Meta servers. Time is simulated minute by minute.
+// The real Worker and D1 (local), against fake Drive and Meta servers. Time is simulated minute by minute.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { Fakes, md5, mp4 } from './fakes.ts';
@@ -61,10 +61,10 @@ describe('posting engine', () => {
     assert.match((await plan(video('SOON', 1), Date.now() + 5 * MIN)).data.error, /15 minutes/);
   });
 
-  test('normal run: Instagram on time, Facebook once, one hour later, then storage is emptied', async () => {
-    const v = video('HAPPY', 3, { size: 40_000_000 }), at = slot(); // Over 32 MB, so the copy runs in slices
+  test('normal run: Instagram on time, Facebook once, one hour later, then the links close', async () => {
+    const v = video('HAPPY', 3, { size: 40_000_000 }), at = slot();
     const items = v.files.map((x, i) => ({ fileId: x.id, trial: i === 1 }));
-    f.driveBreaks = 1; // Drive drops the connection once, mid-file
+    f.driveBreaks = 1; // Drive drops the connection once, mid-file: Meta must not get half a video
     assert.equal((await plan(v, at, { items })).status, 200);
     assert.match((await plan(v, at, { items })).data.error, /already in the queue/);
     await run(at - 95 * MIN, at - MIN);
@@ -87,7 +87,7 @@ describe('posting engine', () => {
     assert.equal(await statuses(v), 'f:posted i:posted i:posted i:posted');
     assert.match((await posts(v))[0].permalink, /instagram\.com\/reel/);
     assert.match((await posts(v)).at(-1).permalink, /^https:\/\/www\.facebook\.com\/reel\//);
-    for (const m of live) assert.equal((await fetch(f.containers.get(m.container)!.params.video_url)).status, 404, 'removed from storage');
+    for (const m of live) assert.equal((await fetch(f.containers.get(m.container)!.params.video_url)).status, 404, 'link closed');
 
     // A later version of the same video: Instagram yes, Facebook never again
     v.files = [f.add(v.id, 'HAPPY 4.mp4', mp4({ seed: 252 }))];
@@ -211,13 +211,19 @@ describe('posting engine', () => {
   });
 
   test('Drive problems: changed file fails, over 90s skips Facebook only', async () => {
-    const v = video('CHANGED', 1), long = video('LONG', 1, { seconds: 107 }), at = slot();
+    const v = video('CHANGED', 1), late = video('CHANGEDLATE', 1), long = video('LONG', 1, { seconds: 107 }), at = slot();
     await plan(v, at);
     assert.match((await plan(long, at)).data.facebook, /107s/);
     v.files[0].data = mp4({ seed: 253 });
-    await run(at - 92 * MIN, at + 65 * MIN);
-    assert.equal(await statuses(v), 'f:skipped i:failed');
-    assert.match((await posts(v)).find((p: any) => p.error).error, /changed after it was scheduled/);
+    await plan(late, at);
+    await run(at - 92 * MIN, at - 60 * MIN);
+    late.files[0].data = mp4({ seed: 254 }); // After the check, before Meta downloads it
+    await run(at - 59 * MIN, at + 65 * MIN);
+    for (const x of [v, late]) {
+      assert.equal(await statuses(x), 'f:skipped i:failed');
+      assert.match((await posts(x)).find((p: any) => p.error).error, /changed after it was scheduled/);
+      assert.equal(livePosts(x).length, 0);
+    }
     assert.equal(await statuses(long), 'i:posted');
   });
 
@@ -243,6 +249,7 @@ describe('posting engine', () => {
     const u = [...f.containers.values()].find(c => c.params.caption === v.caption)!.params.video_url;
     const r = await fetch(u, { headers: { Range: 'bytes=10-19' } });
     assert.equal(r.status, 206);
+    assert.equal(r.headers.get('content-length'), '10');
     assert.deepEqual(new Uint8Array(await r.arrayBuffer()), v.files[0].data.slice(10, 20));
     assert.equal((await fetch(u, { method: 'HEAD' })).headers.get('content-length'), String(v.files[0].data.length));
     await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });

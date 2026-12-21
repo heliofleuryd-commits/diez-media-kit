@@ -9,8 +9,8 @@ CREATE TABLE batches (
   created_at INTEGER NOT NULL
 );
 
--- A Drive file that gets copied to R2 shortly before it is needed.
--- status: pending | copying | ready | failed | deleted
+-- A Drive file Meta downloads through /media/<token>. The link works only while the status is ready.
+-- status: pending | ready | failed | deleted (link closed; the file in Drive is never touched)
 CREATE TABLE assets (
   id TEXT PRIMARY KEY,
   batch_id TEXT NOT NULL REFERENCES batches(id),
@@ -22,8 +22,6 @@ CREATE TABLE assets (
   size INTEGER NOT NULL,
   token TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'pending',
-  upload_id TEXT,
-  parts TEXT NOT NULL DEFAULT '[]',
   attempts INTEGER NOT NULL DEFAULT 0,
   error TEXT,
   UNIQUE (batch_id, drive_file_id)
