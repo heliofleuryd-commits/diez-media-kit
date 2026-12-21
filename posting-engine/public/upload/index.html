@@ -4,53 +4,109 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Posting Studio</title>
+  <link rel="preload" href="/upload/montserrat.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/upload/app.css">
   <script type="module" src="/upload/app.js"></script>
 </head>
 <body>
+  <svg hidden>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 4l1.7-2m0 5v-5h-5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><path d="M9 7.5v9l7.5-4.5z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M4 9h16M8 3v4m8-4v4M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></symbol>
+  </svg>
+
   <form id="login" class="login" hidden>
-    <h1>DIEZ <span>Posting Studio</span></h1>
-    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
-    <button class="primary">Log in</button>
-    <a href="/admin/login">Use my diez.gg admin login</a>
+    <h1>Posting Studio</h1>
+    <a class="btn primary" href="/admin/login">Log in with diez.gg admin</a>
+    <details>
+      <summary>Use the spare password</summary>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn">Log in</button>
+    </details>
     <p class="bad" role="alert" id="login-error"></p>
   </form>
 
   <div id="app" hidden>
-    <header>
-      <h1>DIEZ <span>Posting Studio</span></h1>
-      <p id="usage" class="num"></p>
-      <button id="check-meta">Check Meta connection</button>
-      <button id="logout">Log out</button>
+    <header class="top">
+      <a class="btn icon" href="/admin" aria-label="Back to diez.gg admin" title="Back to diez.gg admin"><svg><use href="#i-back"/></svg></a>
+      <h1>Posting Studio</h1>
+      <button class="conns" id="conns" aria-haspopup="dialog" title="See connections"></button>
+      <button class="btn" id="refresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
     </header>
     <div id="banners" role="status"></div>
 
-    <main>
-      <section aria-labelledby="h-new">
-        <h2 id="h-new">Schedule a video</h2>
+    <nav class="tabs" role="tablist" aria-label="Posting Studio">
+      <button role="tab" id="tab-reels" aria-controls="reels" aria-selected="true">Reels</button>
+      <button role="tab" id="tab-queue" aria-controls="queue-panel" aria-selected="false" tabindex="-1">Queue <span class="count num" id="queue-count" hidden></span></button>
+      <button role="tab" id="tab-log" aria-controls="log-panel" aria-selected="false" tabindex="-1">Activity</button>
+      <p id="usage" class="num"></p>
+    </nav>
+
+    <main id="reels" role="tabpanel" aria-labelledby="tab-reels">
+      <section class="library" aria-label="Your reels">
+        <div class="bar">
+          <div class="seg" id="ranges" role="group" aria-label="Uploaded"></div>
+          <label class="date">On a date <input type="date" id="on-date"></label>
+        </div>
         <nav id="crumbs" aria-label="Drive folder"></nav>
         <div id="folder"></div>
       </section>
 
-      <section aria-labelledby="h-queue">
-        <h2 id="h-queue">Queue</h2>
-        <div id="queue"></div>
-        <details>
-          <summary>Log</summary>
-          <ol id="log"></ol>
-        </details>
-      </section>
+      <aside class="composer card" id="composer" aria-label="Schedule">
+        <div id="composer-empty" class="empty">
+          <svg><use href="#i-calendar"/></svg>
+          <h2>Pick reels to schedule</h2>
+          <p>Tick one or more versions of a video. The caption, cover and times show up here.</p>
+        </div>
+        <form id="form" novalidate hidden>
+          <div class="head">
+            <div><h2 id="c-title"></h2><p class="dim" id="c-count"></p></div>
+            <button type="button" class="btn small" id="clear">Clear</button>
+          </div>
+          <div class="kit">
+            <div class="cover" id="cover"></div>
+            <label class="cap"><span>Caption <small class="num" id="cap-count"></small></span>
+              <textarea id="caption" rows="9" placeholder="Write the caption here"></textarea></label>
+          </div>
+          <div id="kit-notes"></div>
+          <fieldset class="seg wide">
+            <legend>When</legend>
+            <label><input type="radio" name="timing" value="peak"><span>Peak times</span></label>
+            <label><input type="radio" name="timing" value="gap"><span>Fixed gap</span></label>
+          </fieldset>
+          <div class="fields">
+            <label><span id="start-label"></span><input type="datetime-local" id="start" required></label>
+            <label id="gap-box">Minutes apart<input type="number" id="gap" min="1" max="1440" inputmode="numeric" required></label>
+          </div>
+          <p class="hint" id="when-note"></p>
+          <label class="check"><input type="checkbox" id="shift"><span>If the 24-hour limit is hit, move posts to the next free slot</span></label>
+          <p class="hint" id="summary"></p>
+          <div id="result" role="alert"></div>
+          <button class="btn primary big" id="go"></button>
+        </form>
+      </aside>
     </main>
+
+    <section class="card page" id="queue-panel" role="tabpanel" aria-labelledby="tab-queue" hidden><div id="queue"></div></section>
+    <section class="card page" id="log-panel" role="tabpanel" aria-labelledby="tab-log" hidden><ol id="log"></ol></section>
+
+    <button class="btn primary jump" id="jump" hidden></button>
   </div>
 
-  <dialog id="dialog">
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="dialog" aria-labelledby="dialog-text">
     <form method="dialog">
-      <p id="dialog-text"></p>
+      <div id="dialog-text"></div>
       <label id="dialog-when" hidden>New time (UK) <input type="datetime-local" id="dialog-time"></label>
       <p class="bad" role="alert" id="dialog-error"></p>
-      <div class="row end">
-        <button value="" formnovalidate>Back</button>
-        <button value="ok" class="primary" id="dialog-ok"></button>
+      <div class="end">
+        <button value="" class="btn" formnovalidate id="dialog-back">Back</button>
+        <button value="ok" class="btn primary" id="dialog-ok"></button>
       </div>
     </form>
   </dialog>

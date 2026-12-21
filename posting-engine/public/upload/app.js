@@ -39,24 +39,38 @@ function toInput(ms) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
+const icon = name => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  u.setAttribute('href', `#i-${name}`); s.setAttribute('aria-hidden', 'true'); s.append(u); return s;
+};
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+let toastTimer;
+function toast(text) {
+  $('toast').replaceChildren(h('p', {}, text));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').replaceChildren(), 6000);
+}
+
 // ---- Dialog ----
-/** Runs onOk when confirmed; an error it throws is shown and keeps the dialog open. */
-function ask({ text, ok, time, onOk }) {
+/** Runs onOk when confirmed; an error it throws is shown and keeps the dialog open. Without onOk there is just one button. */
+function ask({ text, body, ok = 'Close', time, onOk }) {
   const d = $('dialog');
-  $('dialog-text').textContent = text;
+  $('dialog-text').replaceChildren(...(body ?? [text]));
   $('dialog-ok').textContent = ok;
+  $('dialog-back').hidden = !onOk;
   $('dialog-error').textContent = '';
   $('dialog-when').hidden = time === undefined;
   if (time !== undefined) $('dialog-time').value = time;
   d.querySelector('form').onsubmit = async e => {
-    if (e.submitter?.value !== 'ok') return;
+    if (e.submitter?.value !== 'ok' || !onOk) return;
     e.preventDefault();
     $('dialog-ok').disabled = true;
     try { await onOk($('dialog-time').value); d.close(); }
     catch (err) { $('dialog-error').textContent = err.message; }
     finally { $('dialog-ok').disabled = false; }
   };
-  d.showModal();
+  if (!d.open) d.showModal();
 }
 
 // ---- Login ----
@@ -75,216 +89,354 @@ $('login').onsubmit = async e => {
   catch (err) { $('login-error').textContent = err.message; }
   finally { btn.disabled = false; }
 };
-$('logout').onclick = async () => { await api('logout', {}).catch(() => {}); showLogin(); };
 
-// ---- Drive folders ----
+// ---- Tabs ----
+const TABS = ['reels', 'queue', 'log'], PANELS = { reels: 'reels', queue: 'queue-panel', log: 'log-panel' };
+function showTab(name) {
+  for (const t of TABS) {
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === name));
+    $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
+    $(PANELS[t]).hidden = t !== name;
+  }
+  renderJump();
+}
+for (const t of TABS) {
+  $(`tab-${t}`).onclick = () => showTab(t);
+  $(`tab-${t}`).onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) { const next = TABS.at((TABS.indexOf(t) + step) % TABS.length); showTab(next); $(`tab-${next}`).focus(); }
+  };
+}
+
+// ---- Connections ----
+let state = null;
+let meta = null; // { page, instagram }, { error }, or null while checking
+let drive = null; // { at } when the last read worked, or { error }
+
+function connections() {
+  const m = !state ? null : !state.meta ? { error: 'Not connected yet. The Meta access key has not been added.' } : meta;
+  const d = state && !state.drive ? { error: 'Not connected yet.' } : drive;
+  return [
+    ['Google Drive', d && (d.error ? { on: false, text: d.error } : { on: true, text: `Connected. Last read ${when(d.at)}.` })],
+    ['Instagram', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected as @${m.instagram}.` })],
+    ['Facebook', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected to the ${m.page} Page.` })],
+  ];
+}
+const dot = c => h('span', { class: `dot ${!c ? '' : c.on ? 'on' : 'off'}` });
+function renderConns() {
+  const list = connections();
+  $('conns').replaceChildren(...list.map(([name, c]) => h('span', { class: 'conn' }, dot(c), name)));
+  $('conns').setAttribute('aria-label', `Connections: ${list.map(([n, c]) => `${n} ${!c ? 'checking' : c.on ? 'connected' : 'not connected'}`).join(', ')}`);
+}
+$('conns').onclick = () => ask({ body: [h('h2', {}, 'Connections'), h('ul', { class: 'rows' }, connections().map(([name, c]) => h('li', {}, dot(c),
+  h('div', {}, h('h3', {}, name), h('p', {}, c?.text ?? 'Checking…')),
+  name === 'Google Drive' && c && !c.on && h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect'))))] });
+
+async function checkConns() {
+  if (!state?.meta) { meta = null; return renderConns(); }
+  meta = await api('meta').catch(e => ({ error: e.message }));
+  renderConns();
+}
+/** After a stopped queue: checks Meta and starts the queue again. */
+async function resume() {
+  try { await api('check-meta', {}); toast('Meta works. The queue is running again.'); await refresh(); }
+  catch (err) { ask({ text: err.message }); }
+  checkConns();
+}
+
+$('refresh').onclick = async () => {
+  const btn = $('refresh');
+  btn.disabled = true; btn.classList.add('spin');
+  try {
+    await refresh();
+    await Promise.all([path.length ? open(true) : loadRoot(), checkConns()]);
+    if (drive && !drive.error) toast(`Up to date. ${view ? plural(view.videos.length, 'reel') : 'Nothing'} in this folder.`);
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; btn.classList.remove('spin'); }
+};
+
+// ---- Reels ----
 let path = [];
 let view = null;
-let picks = new Map(); // fileId -> { on, trial }
+let picks = new Set(); // Ticked file IDs, always versions of one video
+let trials = new Set();
 let checks = new Map(); // fileId -> result, or 'loading'
+let captions = new Map(); // Drive file ID -> { caption, errors }, or 'loading'
+let drafts = new Map(); // video -> caption as edited on the page
+let opened = new Set(); // Videos whose versions are showing
 let nextStart = null;
 
 // Which uploads to show: a number of days, 'all', or one UK date. Every visit starts with the last 24 hours.
 let range = '1';
-const RANGES = [['1', 'Last 24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
+const RANGES = [['1', '24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
 const inRange = (x, r) => r === 'all' || (r.includes('-') ? toInput(x.uploaded).startsWith(r) : x.uploaded > Date.now() - r * 86_400_000);
 const shown = () => view.videos.filter(x => inRange(x, range));
 const v1Of = base => view.videos.find(x => x.version === 1 && x.base === base);
+const chosen = () => view ? view.videos.filter(x => picks.has(x.id)) : [];
+const title = base => base.toUpperCase() || 'UNTITLED';
+const broken = x => checks.get(x.id) !== 'loading' && checks.get(x.id)?.errors.length > 0;
 
-/** Ticks every unused version of one video, and nothing else. */
-function pickVideo(base) {
-  const show = new Set(shown());
-  for (const x of view.videos) picks.get(x.id).on = show.has(x) && x.base === base && !x.used && !(checks.get(x.id)?.errors?.length);
-}
 function setRange(r) {
   range = r;
-  pickVideo((shown().find(x => !x.used) ?? {}).base);
+  const list = shown();
+  picks = new Set(list.filter(x => picks.has(x.id)).map(x => x.id)); // Nothing hidden stays ticked
+  opened = new Set(list.length ? [chosen()[0]?.base ?? list[0].base] : []);
   renderFolder();
+}
+$('on-date').onchange = e => { if (view) setRange(e.target.value || '1'); };
+
+/** Ticks or unticks versions. Only one video can be scheduled at a time, so another one replaces the choice. */
+function pick(list, on) {
+  const other = chosen().find(x => x.base !== list[0]?.base);
+  if (on && other) { picks.clear(); toast(`Switched to ${title(list[0].base)}. One video is scheduled at a time.`); }
+  for (const x of list) if (on && !x.used && !broken(x)) picks.add(x.id); else picks.delete(x.id);
+  renderPicks();
   runChecks();
 }
 
 function crumbs() {
   $('crumbs').replaceChildren(...path.flatMap((p, i) => [
     i ? '/' : '', h('button', { class: 'link', onclick: () => { path = path.slice(0, i + 1); open(); }, 'aria-current': i === path.length - 1 && 'page' }, p.name),
-  ]), h('button', { class: 'link', onclick: () => open() }, 'Reload'));
+  ]));
 }
 
-async function open() {
+/** keep: a refresh. Same folder, filter, ticks and open videos. */
+async function open(keep = false) {
   const id = path.at(-1).id;
   crumbs();
-  view = null; picks = new Map(); checks = new Map(); captions = new Map();
-  $('folder').replaceChildren(h('p', { class: 'dim' }, 'Loading from Google Drive…'));
+  if (!keep) {
+    view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren();
+    $('folder').replaceChildren(h('div', { class: 'card empty' }, 'Loading from Google Drive…'));
+    renderComposer();
+  }
   try {
     const v = await api(`folder?id=${encodeURIComponent(id)}`);
     if (path.at(-1).id !== id) return; // Another folder was opened meanwhile
-    view = v;
-    for (const x of v.videos) picks.set(x.id, { on: false, trial: false });
-    setRange(range);
-  } catch (err) { $('folder').replaceChildren(h('p', { class: 'bad' }, err.message)); }
+    view = v; drive = { at: Date.now() };
+    checks = new Map(); captions = new Map();
+    picks = new Set(v.videos.filter(x => picks.has(x.id) && !x.used).map(x => x.id));
+    if (keep) renderFolder(); else setRange(range);
+    runChecks();
+  } catch (err) {
+    drive = { error: err.message };
+    if (keep) throw err;
+    $('folder').replaceChildren(h('div', { class: 'card empty bad' }, err.message));
+  } finally { renderConns(); }
 }
 
 /** Checks the ticked videos, and the v1 that would go to Facebook. */
 async function runChecks() {
-  const v = view, on = v.videos.filter(x => picks.get(x.id).on);
+  const v = view, on = chosen();
   const todo = [...new Set([...on, ...on.map(x => v1Of(x.base))])].filter(x => x && !checks.has(x.id));
+  if (!todo.length) return;
   for (const x of todo) checks.set(x.id, 'loading');
-  renderChecks();
+  renderPicks();
   const worker = async () => {
     for (let x; view === v && (x = todo.shift());) {
       const r = await api('check', { fileId: x.id }).catch(e => ({ errors: [e.message], warnings: [], facebook: [] }));
       if (view !== v) return;
       checks.set(x.id, r);
-      if (r.errors.length) picks.get(x.id).on = false;
-      renderChecks();
+      if (r.errors.length) picks.delete(x.id);
+      renderPicks();
     }
   };
   await Promise.all([worker(), worker(), worker()]);
 }
 
 const mb = n => `${Math.round(n / 1e6)} MB`;
+/** A picture that leaves the plain background when there is none. */
+const picture = (url, ...kids) => h('span', { class: 'pic' }, icon('film'), h('img', { src: url, alt: '', loading: 'lazy', onerror: e => e.target.remove() }), ...kids);
+const previewUrl = x => `/upload/api/preview?id=${encodeURIComponent(x.id)}`;
+const thumbUrl = id => `/upload/api/thumb?id=${encodeURIComponent(id)}`;
 
 function renderFolder() {
-  const v = view;
-  const out = [];
-  if (v.folders.length) out.push(h('div', { class: 'folders' }, v.folders.map(f =>
-    h('button', { onclick: () => { path.push(f); open(); } }, f.name))));
+  const v = view, out = [];
+  $('on-date').value = range.includes('-') ? range : '';
+  $('ranges').replaceChildren(...(v.videos.length ? RANGES : []).map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(range === r), onclick: () => setRange(r) },
+    label, h('small', { class: 'num' }, String(v.videos.filter(x => inRange(x, r)).length)))));
+  if (v.folders.length) out.push(h('div', { class: 'folders' }, v.folders.map(f => h('button', { class: 'btn small', onclick: () => { path.push(f); open(); } }, icon('folder'), f.name))));
+
+  const list = shown();
   if (!v.videos.length) {
-    if (!v.folders.length) out.push(h('p', { class: 'dim' }, 'This folder is empty.'));
-    return $('folder').replaceChildren(...out);
-  }
-
-  const list = shown(), typed = $('start')?.value;
-  out.push(h('div', { class: 'range', role: 'group', 'aria-label': 'Uploaded' },
-    RANGES.map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(range === r), onclick: () => setRange(r) },
-      label, ' ', h('span', { class: 'num' }, String(v.videos.filter(x => inRange(x, r)).length)))),
-    h('label', {}, 'Uploaded on', h('input', { type: 'date', value: range.includes('-') ? range : '', onchange: e => setRange(e.target.value || '1') }))));
-  if (!list.length) {
-    const day = toInput(v.videos[0].uploaded).slice(0, 10);
-    out.push(h('p', {}, `No reels here from ${range.includes('-') ? 'that day' : range === '1' ? 'the last 24 hours' : `the last ${range} days`}. The newest is ${v.videos[0].name}, uploaded ${when(v.videos[0].uploaded)}.`),
-      h('button', { type: 'button', onclick: () => setRange(day) }, 'Show that day'));
-    return $('folder').replaceChildren(...out);
-  }
-
-  out.push(h('div', { class: 'assets', id: 'kit' }));
-
-  // One block per video, the one with the newest upload first
-  const bases = [...new Set(list.map(x => x.base))];
-  for (const base of bases) {
-    const group = list.filter(x => x.base === base);
-    if (bases.length > 1) out.push(h('div', { class: 'row head video' }, h('h3', {}, `${base.toUpperCase() || 'Untitled'} (${group.length})`),
-      group.some(x => !x.used) && h('button', { type: 'button', class: 'link', onclick: () => { pickVideo(base); renderChecks(); runChecks(); } }, 'Select only this')));
-    out.push(h('ul', { class: 'versions' }, group.map(x => h('li', {},
-    h('label', { class: 'tick' },
-      h('input', { type: 'checkbox', id: `on-${x.id}`, onchange: e => { picks.get(x.id).on = e.target.checked; renderChecks(); runChecks(); } }),
-      h('span', {}, x.name, h('small', { id: `info-${x.id}` }))),
-    h('label', { class: 'tick' },
-      h('input', { type: 'checkbox', id: `trial-${x.id}`, onchange: e => { picks.get(x.id).trial = e.target.checked; } }), h('span', {}, 'Trial'))))));
-  }
-
-  const start = nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000;
-  out.push(h('form', { class: 'form', onsubmit: submit, novalidate: true },
-    h('div', { class: 'row' },
-      h('label', {}, 'Timing', h('select', { id: 'timing', onchange: summary },
-        h('option', { value: 'peak' }, 'Peak times (15, 17, 19, 21, 23)'), h('option', { value: 'gap' }, 'Fixed gap'))),
-      h('label', {}, h('span', { id: 'start-label' }, 'First post (UK time)'), h('input', { type: 'datetime-local', id: 'start', value: typed ?? toInput(start), oninput: summary, required: true })),
-      h('label', { id: 'gap-box' }, 'Gap (minutes)', h('input', { type: 'number', id: 'gap', min: 1, max: 1440, value: localStorage.gap ?? '30', oninput: summary, required: true })),
-      h('button', { class: 'primary', id: 'go' }, 'Schedule')),
-    h('label', { class: 'tick' }, h('input', { type: 'checkbox', id: 'shift' }), h('span', {}, 'If the 24-hour limit is hit, move posts to the next free slot')),
-    h('p', { class: 'dim', id: 'summary' }),
-    h('div', { id: 'result', role: 'alert' })));
+    if (!v.folders.length) out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, 'This folder is empty')));
+  } else if (!list.length) {
+    const last = v.videos[0], span = range.includes('-') ? 'on that day' : range === '1' ? 'in the last 24 hours' : `in the last ${range} days`;
+    out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, `No reels uploaded ${span}`),
+      h('p', {}, `Your newest is ${last.name.replace(/\.[^.]+$/, '')}, from ${when(last.uploaded)}.`),
+      h('button', { class: 'btn primary', onclick: () => setRange(toInput(last.uploaded).slice(0, 10)) }, 'Show that day')));
+  } else for (const base of new Set(list.map(x => x.base))) out.push(videoCard(base, list.filter(x => x.base === base)));
   $('folder').replaceChildren(...out);
-  $('timing').value = localStorage.timing ?? 'peak';
-  renderChecks();
+  renderPicks();
 }
 
-/** The cover and caption of the video being scheduled. */
-let captions = new Map(); // Drive file ID -> { caption, errors }, or 'loading'
-function renderKit(base) {
-  const k = view.kits[base], file = base?.toUpperCase();
-  if (!k) return $('kit').replaceChildren();
-  const c = captions.get(k.captionId);
-  if (k.captionId && !c) {
+function videoCard(base, group) {
+  const kit = view.kits[base], isOpen = opened.has(base), left = group.filter(x => !x.used), face = group.find(x => x.version === 1) ?? group[0];
+  const tiles = h('ul', { class: 'tiles', id: `tiles-${group[0].id}`, hidden: !isOpen });
+  const fill = () => { if (!tiles.childElementCount) tiles.replaceChildren(...group.map(tile)); };
+  if (isOpen) fill();
+  const toggle = h('button', { class: 'open', 'aria-expanded': String(isOpen), 'aria-controls': tiles.id, onclick: () => {
+    const now = !opened.has(base);
+    if (now) { opened.add(base); fill(); } else opened.delete(base);
+    tiles.hidden = !now;
+    toggle.setAttribute('aria-expanded', String(now));
+    renderPicks();
+  } }, picture(kit.thumb ? thumbUrl(kit.thumb.id) : previewUrl(face)),
+  h('div', {}, h('h3', {}, title(base)),
+    h('p', { class: 'dim num' }, `${plural(group.length, 'version')}, ${when(group[0].uploaded)}`),
+    h('div', { class: 'tags' },
+      h('span', { class: 'tag pick', id: `picked-${group[0].id}`, hidden: true }),
+      h('span', { class: `tag ${kit.captionId ? 'good' : 'warn'}` }, kit.captionId ? 'Caption ready' : 'No caption'),
+      h('span', { class: `tag ${kit.thumb ? 'good' : 'warn'}` }, kit.thumb ? 'Cover ready' : 'No cover'),
+      left.length < group.length && h('span', { class: 'tag' }, `${group.length - left.length} posted or queued`))),
+  icon('down'));
+  return h('article', { class: 'card video' }, h('header', {}, toggle,
+    left.length > 0 && h('button', { class: 'btn small', id: `all-${group[0].id}`, onclick: () => {
+      const all = left.filter(x => !broken(x)).every(x => picks.has(x.id));
+      if (!opened.has(base)) toggle.click();
+      pick(left, !all);
+    } }, 'Select all')), tiles);
+}
+
+function tile(x) {
+  const name = x.version ? `Version ${x.version}` : x.name.replace(/\.[^.]+$/, '');
+  return h('li', { class: 'tile' },
+    h('label', { class: 'pick' },
+      h('input', { type: 'checkbox', id: `on-${x.id}`, 'aria-label': x.name, onchange: e => pick([x], e.target.checked) }),
+      picture(previewUrl(x), h('span', { class: 'box' }, icon('check')), h('span', { class: 'name' }, name)),
+      h('span', { class: 'info num', id: `info-${x.id}` })),
+    h('button', { type: 'button', class: 'trial', id: `trial-${x.id}`, title: 'Post as a trial reel: only people who don\'t follow you see it', onclick: () => {
+      if (trials.has(x.id)) trials.delete(x.id); else trials.add(x.id);
+      renderPicks();
+    } }, 'Trial'));
+}
+
+/** Everything that depends on the ticks and the checks. */
+function renderPicks() {
+  if (!view) return;
+  const list = shown();
+  for (const base of new Set(list.map(x => x.base))) {
+    const group = list.filter(x => x.base === base), n = group.filter(x => picks.has(x.id)).length, left = group.filter(x => !x.used && !broken(x));
+    const badge = $(`picked-${group[0].id}`), all = $(`all-${group[0].id}`);
+    if (badge) { badge.hidden = !n; badge.textContent = `${n} selected`; }
+    if (all) all.textContent = n && n === left.length ? 'Clear' : 'Select all';
+    for (const x of group) {
+      const box = $(`on-${x.id}`), c = checks.get(x.id), info = c?.info;
+      if (!box) continue;
+      box.checked = picks.has(x.id);
+      box.disabled = Boolean(x.used || broken(x));
+      $(`trial-${x.id}`).disabled = !box.checked;
+      $(`trial-${x.id}`).setAttribute('aria-pressed', String(trials.has(x.id)));
+      $(`info-${x.id}`).replaceChildren(
+        h('span', {}, c === 'loading' ? 'Checking…' : [info && `${Math.round(info.duration)}s`, mb(x.size), x.ownThumb && 'own cover'].filter(Boolean).join(', ')),
+        ...(x.used ? [h('span', {}, x.used.status === 'posted' ? `Posted ${when(x.used.published_at)}` : 'In the queue')] : []),
+        ...(broken(x) ? c.errors.map(e => h('span', { class: 'bad' }, e)) : []),
+        ...(c && c !== 'loading' && !x.used ? c.warnings.map(e => h('span', { class: 'warn' }, e)) : []));
+    }
+  }
+  renderComposer();
+}
+
+// ---- Schedule ----
+let composing; // The video the form was last filled for
+const timing = () => document.querySelector('[name=timing]:checked').value;
+
+function renderJump() {
+  const n = chosen().length;
+  $('jump').hidden = !n || $('reels').hidden;
+  $('jump').textContent = `${plural(n, 'reel')} selected. Set caption and time`;
+}
+new IntersectionObserver(([e]) => { $('jump').classList.toggle('there', e.isIntersecting); }, { rootMargin: '0px 0px -35% 0px' }).observe($('composer'));
+$('jump').onclick = () => $('composer').scrollIntoView({ behavior: 'smooth' });
+
+function renderComposer() {
+  const list = chosen(), base = list[0]?.base;
+  renderJump();
+  $('composer-empty').hidden = list.length > 0;
+  $('form').hidden = !list.length;
+  if (!list.length) { composing = undefined; return; }
+
+  const kit = view.kits[base], c = captions.get(kit.captionId), box = $('caption');
+  if (kit.captionId && !c) {
     const v = view;
-    captions.set(k.captionId, 'loading');
-    api(`caption?id=${encodeURIComponent(k.captionId)}`).catch(e => ({ caption: null, errors: [e.message] })).then(r => { captions.set(k.captionId, r); if (view === v) renderChecks(); });
+    captions.set(kit.captionId, 'loading');
+    api(`caption?id=${encodeURIComponent(kit.captionId)}`).catch(e => ({ caption: '', errors: [e.message] }))
+      .then(r => { if (view === v) { captions.set(kit.captionId, r); renderComposer(); } });
   }
-  $('kit').replaceChildren(...[
-    k.thumb && h('img', { src: `/upload/api/thumb?id=${encodeURIComponent(k.thumb.id)}`, alt: 'Cover' }),
-    h('div', { class: 'caption', tabindex: 0 },
-      !k.captionId ? h('p', { class: 'bad' }, `No caption yet: ${file ? `${file}.txt` : 'caption.txt'} is missing from this folder.`) : c?.caption ?? h('p', { class: 'dim' }, c?.errors ? '' : 'Loading the caption…'),
-      !k.thumb && h('p', { class: 'warn' }, `No cover yet: ${file ? `${file}.jpg` : 'thumb.jpg'} is missing. Instagram picks a cover itself; Facebook needs one.`),
-      (k.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
-      (c?.errors ?? []).map(e => h('p', { class: 'bad' }, e)),
-      (k.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)))].filter(Boolean));
-}
-
-function renderChecks() {
-  if (!view || !$('go')) return;
-  for (const x of shown()) {
-    const pick = picks.get(x.id), c = checks.get(x.id), box = $(`on-${x.id}`);
-    const bad = c !== 'loading' && c?.errors.length;
-    box.checked = pick.on;
-    box.disabled = Boolean(x.used || bad);
-    $(`trial-${x.id}`).disabled = box.disabled;
-    const info = c?.info;
-    $(`info-${x.id}`).replaceChildren(
-      h('span', { class: 'dim num' }, [`Uploaded ${when(x.uploaded)}`, mb(x.size), info && `${Math.round(info.duration)}s`, c === 'loading' && 'checking…', x.ownThumb && 'own thumbnail'].filter(Boolean).join(', ')),
-      x.used ? h('small', { class: 'dim' }, x.used.status === 'posted' ? `Posted ${when(x.used.published_at)}` : 'Already in the queue') : '',
-      ...(bad ? c.errors.map(e => h('small', { class: 'bad' }, e)) : []),
-      ...(c && c !== 'loading' && !x.used ? c.warnings.map(e => h('small', { class: 'warn' }, e)) : []));
+  if (composing !== base) {
+    composing = base;
+    $('result').replaceChildren();
+    if (!$('start').value || $('start').value < toInput(Date.now() + 16 * 60_000)) {
+      $('start').value = toInput(nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000);
+    }
   }
-  summary();
-}
+  const text = drafts.get(base) ?? c?.caption ?? '';
+  if (box.value !== text) box.value = text;
+  box.placeholder = c === 'loading' ? 'Loading the caption…' : 'Write the caption here';
+  $('cap-count').textContent = `${text.length}/2200`;
+  $('cap-count').className = text.length > 2200 ? 'num bad' : 'num';
 
-function summary() {
-  const chosen = view.videos.filter(x => picks.get(x.id).on);
-  const loading = chosen.some(x => checks.get(x.id) === 'loading');
-  const peak = $('timing').value === 'peak';
+  $('c-title').textContent = title(base);
+  const nTrial = list.filter(x => trials.has(x.id)).length;
+  $('c-count').textContent = `${plural(list.length, 'reel')}${nTrial ? `, ${nTrial} as trial` : ''}`;
+  const src = kit.thumb && !kit.thumb.errors.length ? thumbUrl(kit.thumb.id) : '';
+  if ($('cover').dataset.src !== src) {
+    $('cover').dataset.src = src;
+    $('cover').replaceChildren(src ? h('img', { src, alt: 'Cover' }) : 'No cover yet');
+  }
+  $('kit-notes').replaceChildren(...[
+    !kit.thumb && h('p', { class: 'warn' }, `Add ${title(base)}.jpg to the Drive folder for a cover. Without one Instagram picks a frame itself.`),
+    ...(kit.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
+    ...(kit.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)),
+    ...(drafts.has(base) ? [] : c?.errors ?? []).map(e => h('p', { class: 'bad' }, e))].filter(Boolean));
+
+  const peak = timing() === 'peak', gap = Number($('gap').value), first = $('start').value;
   $('gap-box').hidden = peak;
-  $('start-label').textContent = peak ? 'From (UK time)' : 'First post (UK time)';
-  const bases = new Set(chosen.map(x => x.base)), mixed = bases.size > 1;
-  $('go').disabled = !chosen.length || mixed || loading || !captions.get(view.kits[chosen[0].base].captionId)?.caption;
-  $('go').textContent = chosen.length ? `Schedule ${chosen.length}` : 'Schedule';
-  renderKit(chosen.length && !mixed ? chosen[0].base : undefined);
-  if (!chosen.length || mixed) {
-    $('summary').textContent = mixed ? 'Schedule one video at a time: tick versions of the same video.' : 'Tick the versions to schedule.';
-    $('summary').className = mixed ? 'warn' : 'dim';
-    return;
-  }
-  const kit = view.kits[chosen[0].base], v1 = v1Of(chosen[0].base), c = v1 && checks.get(v1.id);
-  const v1Thumb = v1 && (v1.ownThumb || (kit.thumb && !kit.thumb.errors.length));
-  const fb = kit.onFacebook ? 'Facebook already has this video.'
-    : !v1 ? 'There is no v1 here, so nothing goes to Facebook.'
-    : c === 'loading' ? ''
-    : !v1Thumb ? 'Not going to Facebook: v1 has no usable thumbnail.'
-    : c?.facebook.length ? `Not going to Facebook: ${c.facebook.join('; ')}.`
-    : 'v1 goes to Facebook 1 hour after the first Instagram post.';
-  $('summary').textContent = [loading && 'Checking the videos…', fb].filter(Boolean).join(' ');
-  $('summary').className = v1 && (!v1Thumb || c?.facebook?.length) && !kit.onFacebook ? 'warn' : 'dim';
+  $('start-label').textContent = peak ? 'Starting from (UK time)' : 'First post (UK time)';
+  $('when-note').textContent = peak ? 'Uses the next free slots at 15:00, 17:00, 19:00, 21:00 and 23:00.'
+    : list.length > 1 && gap > 0 && first ? `${first.slice(11)} first, then one every ${plural(gap, 'minute')}. All ${list.length} take ${plural((list.length - 1) * gap, 'minute')}.` : '';
+
+  const loading = list.some(x => checks.get(x.id) === 'loading');
+  $('go').disabled = loading || !text.trim();
+  $('go').textContent = loading ? 'Checking the videos…' : !text.trim() ? 'Add a caption first' : `Schedule ${plural(list.length, 'reel')}${state?.dry ? ' (practice)' : ''}`;
+  const v1 = v1Of(base), vc = v1 && checks.get(v1.id), cover = v1 && (v1.ownThumb || src);
+  const [fb, bad] = kit.onFacebook ? ['Facebook already has this video.']
+    : !v1 ? ['There is no version 1 here, so nothing goes to Facebook.', true]
+    : !cover ? ['Not going to Facebook: it needs a cover.', true]
+    : vc && vc !== 'loading' && vc.facebook.length ? [`Not going to Facebook: ${vc.facebook.join('; ')}.`, true]
+    : ['Version 1 also goes to Facebook, 1 hour after the first Instagram post.'];
+  $('summary').textContent = fb;
+  $('summary').className = bad ? 'hint warn' : 'hint';
 }
 
-async function submit(e) {
+$('caption').oninput = e => { drafts.set(composing, e.target.value); renderComposer(); };
+$('clear').onclick = () => { picks.clear(); renderPicks(); };
+$('gap').value = localStorage.gap ?? '30';
+document.querySelector(`[name=timing][value=${localStorage.timing === 'gap' ? 'gap' : 'peak'}]`).checked = true;
+for (const el of [$('gap'), $('start'), ...document.querySelectorAll('[name=timing]')]) el.oninput = renderComposer;
+
+$('form').onsubmit = async e => {
   e.preventDefault();
   const body = {
-    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: $('timing').value === 'peak', autoShift: $('shift').checked,
-    items: view.videos.filter(x => picks.get(x.id).on).map(x => ({ fileId: x.id, trial: picks.get(x.id).trial })),
+    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: timing() === 'peak', autoShift: $('shift').checked,
+    caption: $('caption').value, items: chosen().map(x => ({ fileId: x.id, trial: trials.has(x.id) })),
   };
   $('result').replaceChildren();
   $('go').disabled = true;
-  try {
-    await send(body);
-  } catch (err) {
+  try { await send(body); }
+  catch (err) {
     if (err.confirm) ask({ text: err.message, ok: 'Schedule anyway', onOk: () => send({ ...body, confirm: true }) });
     else $('result').replaceChildren(...err.problems.map(p => h('p', { class: 'bad' }, p)));
-  } finally { if ($('go')) summary(); }
-}
+  } finally { if (chosen().length) renderComposer(); }
+};
 async function send(body) {
   const r = await api('schedule', body);
   if (!body.peak) localStorage.gap = body.gapMinutes;
   localStorage.timing = body.peak ? 'peak' : 'gap';
+  picks.clear(); trials.clear(); drafts.delete(composing); $('start').value = '';
+  toast(`Scheduled ${plural(r.count, 'reel')}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, UK time.${r.facebook ? ` ${r.facebook}` : ''}`);
   await refresh();
-  await open();
-  $('folder').prepend(h('p', { class: 'good' }, `Scheduled ${r.count}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, UK time.${r.cover ? ` ${r.cover}` : ''}${r.facebook ? ` ${r.facebook}` : ''}`));
+  await open(true);
+  showTab('queue');
 }
 
 // ---- Queue ----
@@ -325,56 +477,53 @@ async function refresh() {
   const s = await api('state');
   const same = JSON.stringify({ ...s, now: 0 });
   if (same === lastState) return; // Keeps focus and scroll where they are
-  lastState = same;
+  lastState = same; state = s;
+  if (s.driveError) drive = { error: s.driveError };
+  renderConns();
 
-  $('usage').textContent = `Last 24h: Instagram ${s.usage.instagram.join('/')}, Facebook ${s.usage.facebook.join('/')}`;
-  const connect = text => h('a', { href: '/upload/oauth/google/start', target: '_blank' }, text);
+  $('usage').textContent = `Last 24 hours: Instagram ${s.usage.instagram.join('/')}, Facebook ${s.usage.facebook.join('/')}`;
   $('banners').replaceChildren(...[
-    s.paused && h('div', { class: 'banner stop' }, h('p', {}, `The queue is stopped. ${s.paused}`), h('button', { onclick: checkMeta }, 'Check and resume')),
-    (!s.drive || s.driveError) && h('div', { class: 'banner stop' }, h('p', {}, s.driveError ?? 'Google Drive is not connected.'), connect('Connect Google Drive')),
-    !s.meta && !s.dry && h('div', { class: 'banner stop' }, h('p', {}, 'The META_TOKEN secret is missing, so nothing can be posted.')),
-    s.dry && h('div', { class: 'banner' }, h('p', {}, 'Dry run: the queue runs, but nothing is sent to Instagram or Facebook.')),
+    s.paused && h('div', { class: 'banner stop' }, h('p', {}, `The queue is stopped. ${s.paused}`), h('button', { class: 'btn small', onclick: resume }, 'Check and resume')),
+    (!s.drive || s.driveError) && h('div', { class: 'banner stop' }, h('p', {}, s.driveError ?? 'Google Drive is not connected.'), h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect Google Drive')),
+    !s.meta && !s.dry && h('div', { class: 'banner stop' }, h('p', {}, 'Instagram and Facebook are not connected, so nothing can be posted.')),
+    s.dry && h('div', { class: 'banner' }, h('p', {}, 'Practice mode: you can schedule, but nothing is sent to Instagram or Facebook.')),
   ].filter(Boolean));
 
   const groups = new Map();
   for (const p of s.posts) groups.set(p.batch_id, [...(groups.get(p.batch_id) ?? []), p]);
   // Videos with something left to do first, then the finished ones
-  const open = g => g.some(p => OPEN.includes(p.status) || p.status === 'publishing');
-  const sorted = [...groups.values()].sort((a, b) => open(b) - open(a));
+  const busy = g => g.some(p => OPEN.includes(p.status) || p.status === 'publishing');
+  const sorted = [...groups.values()].sort((a, b) => busy(b) - busy(a)), left = s.posts.filter(p => OPEN.includes(p.status)).length;
+  $('queue-count').hidden = !left;
+  $('queue-count').textContent = left;
   $('queue').replaceChildren(...(sorted.length ? sorted.map(g => h('div', { class: 'group' },
-    h('div', { class: 'row head' }, h('h3', {}, g[0].video_name),
-      g.filter(p => OPEN.includes(p.status)).length > 1 && h('button', { class: 'link', onclick: () => ask({
+    h('div', { class: 'head' }, h('h2', {}, g[0].video_name),
+      g.filter(p => OPEN.includes(p.status)).length > 1 && h('button', { class: 'btn small', onclick: () => ask({
         text: `Cancel everything left for ${g[0].video_name}?`, ok: 'Cancel all',
         onOk: async () => { await api('cancel-batch', { id: g[0].batch_id }); await refresh(); },
       }) }, 'Cancel all')),
-    h('ul', {}, g.map(postRow)))) : [h('p', { class: 'dim' }, 'Nothing scheduled yet. Pick a folder to start.')]));
+    h('ul', {}, g.map(postRow)))) : [h('div', { class: 'empty' }, icon('calendar'), h('h2', {}, 'Nothing scheduled yet'), h('p', {}, 'Tick some reels and set a time. They show up here.'),
+      h('button', { class: 'btn primary', onclick: () => showTab('reels') }, 'Pick reels'))]));
 
   // The next video defaults to starting one gap after the last one in the queue
   const due = s.posts.filter(p => p.platform === 'instagram' && OPEN.includes(p.status)).map(p => p.due_at);
   nextStart = due.length ? Math.max(...due) + Number(localStorage.gap ?? 30) * 60_000 : null;
 
-  $('log').replaceChildren(...s.events.map(e => h('li', { class: e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : 'dim' }, `${when(e.at)}  ${e.message}`)));
+  $('log').replaceChildren(...(s.events.length ? s.events.map(e => h('li', { class: e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : '' }, h('time', { class: 'dim' }, when(e.at)), h('span', {}, e.message)))
+    : [h('li', {}, 'Nothing has happened yet.')]));
 }
 
-async function checkMeta() {
-  const btn = $('check-meta');
-  btn.disabled = true;
-  try {
-    const r = await api('check-meta', {});
-    await refresh();
-    ask({ text: `Meta works. Page: ${r.page}. Instagram: @${r.instagram}.`, ok: 'OK', onOk: async () => {} });
-  } catch (err) { ask({ text: err.message, ok: 'OK', onOk: async () => {} }); }
-  finally { btn.disabled = false; }
+async function loadRoot() {
+  try { path = (await api('root')).path; }
+  catch (err) { drive = { error: err.message }; renderConns(); $('folder').replaceChildren(h('div', { class: 'card empty bad' }, err.message)); return; }
+  await open();
 }
-$('check-meta').onclick = checkMeta;
-
 async function start() {
   try { await refresh(); } catch (err) { if (!$('login').hidden) return; $('banners').replaceChildren(h('div', { class: 'banner stop' }, err.message)); }
   $('login').hidden = true;
   $('app').hidden = false;
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 20_000);
-  try { path = (await api('root')).path; await open(); }
-  catch (err) { $('folder').replaceChildren(h('p', { class: 'bad' }, err.message)); }
+  await Promise.all([loadRoot(), checkConns()]);
 }
 start();

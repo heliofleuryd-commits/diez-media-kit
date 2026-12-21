@@ -155,6 +155,19 @@ describe('posting engine', () => {
     assert.equal((await w.call(`folder?id=${id}`)).data.kits['bp rolls'].onFacebook, true);
   });
 
+  test('a caption written on the page wins over the file; previews and the quiet Meta check work', async () => {
+    const a = video('TYPED', 1), b = video('TYPEDONLY', 1, {}, { thumb: true, caption: false }), at = slot();
+    assert.equal((await plan(a, at, { caption: ' My own words\r\n#gta6 ' })).status, 200);
+    assert.equal((await plan(b, at, { caption: '  ' })).status, 400);
+    assert.match((await plan(b, at, { caption: '#a '.repeat(31) })).data.problems.join(), /31 hashtags/);
+    assert.equal((await plan(b, at, { caption: 'Only typed' })).status, 200);
+    await run(at - 92 * MIN, at + 2 * MIN);
+    assert.deepEqual([a, b].map((_, i) => f.media.filter(m => m.caption === ['My own words\n#gta6', 'Only typed'][i]).length), [1, 1]);
+    const pic = await w.fetch(`preview?id=${a.files[0].id}`);
+    assert.deepEqual([pic.status, pic.headers.get("content-type")], [200, "image/svg+xml"]);
+    assert.deepEqual((await w.call('meta')).data, { page: 'Diez', instagram: 'diez.gg' });
+  });
+
   test('peak times: free slots only', async () => {
     const a = video('PEAKA', 2), b = video('PEAKB', 2), at = slot(); // noon UTC
     assert.equal((await plan(a, at, { peak: true })).status, 200);

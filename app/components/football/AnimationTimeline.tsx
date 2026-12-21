@@ -48,7 +48,7 @@ const RULER_H = 20; // px for ruler
 export function AnimationTimeline({ actions, duration, selectedIdx, onSelect }: Props) {
   if (actions.length === 0) {
     return (
-      <div className="w-full flex items-center justify-center h-14 text-[10px] text-gray-300 border-t border-gray-200 bg-gray-50">
+      <div className="w-full flex items-center justify-center h-14 text-xs text-dim border-t border-line bg-soft">
         No actions · generate or load a sample animation
       </div>
     );
@@ -63,7 +63,7 @@ export function AnimationTimeline({ actions, duration, selectedIdx, onSelect }: 
   const totalH = RULER_H + actions.length * ROW_H;
 
   return (
-    <div className="w-full border-t border-gray-200 bg-[#16181c] select-none overflow-hidden flex flex-col">
+    <div className="w-full border-t border-line bg-[#16181c] select-none overflow-hidden flex flex-col">
       {/* Column layout: fixed label col + scrollable track area */}
       <div className="flex overflow-x-auto overflow-y-hidden" style={{ minHeight: totalH, maxHeight: 240 }}>
         {/* Label column */}

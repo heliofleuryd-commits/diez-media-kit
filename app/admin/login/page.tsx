@@ -24,53 +24,25 @@ function LoginForm() {
     if (res.ok) {
       router.push(next);
     } else {
-      setError('Invalid username or password');
+      setError('Wrong username or password');
       setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="text-4xl font-black italic text-white mb-1">DIEZ</div>
-          <p className="text-[#52525B] text-sm">Admin Analytics</p>
-        </div>
-        <form onSubmit={handleSubmit} className="bg-[#18181B] border border-[#27272A] rounded-2xl p-8 space-y-4">
-          <div>
-            <label className="block text-xs text-[#71717A] uppercase tracking-wider mb-1.5">Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#5227FF] transition-colors"
-              placeholder="diez.gg"
-              autoFocus
-              autoComplete="username"
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-[#71717A] uppercase tracking-wider mb-1.5">Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              className="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#5227FF] transition-colors"
-              placeholder="••••••••••"
-              autoComplete="current-password"
-            />
-          </div>
-          {error && <p className="text-red-400 text-sm">{error}</p>}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 rounded-xl font-black text-sm text-white transition-all disabled:opacity-50"
-            style={{ background: 'linear-gradient(135deg, #5227FF 0%, #9B59F5 100%)' }}
-          >
-            {loading ? 'Signing in…' : 'Sign In'}
-          </button>
-        </form>
-      </div>
+    <div className="studio min-h-screen flex items-center justify-center px-4 py-10">
+      <form onSubmit={handleSubmit} className="panel w-full max-w-sm p-8 shadow-[0_24px_60px_rgba(60,30,130,0.10)]">
+        <p className="text-lg font-black tracking-tight">diez.gg <span className="font-semibold text-dim">Studio</span></p>
+        <h1 className="text-2xl font-extrabold tracking-tight mt-6 mb-5">Log in</h1>
+        <label className="block text-sm font-semibold">Username
+          <input type="text" value={username} onChange={e => setUsername(e.target.value)} className="field mt-1.5" autoFocus autoComplete="username" required />
+        </label>
+        <label className="block text-sm font-semibold mt-4">Password
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} className="field mt-1.5" autoComplete="current-password" required />
+        </label>
+        {error && <p role="alert" className="text-sm font-semibold text-red-700 mt-4">{error}</p>}
+        <button type="submit" disabled={loading} className="btn-primary w-full !min-h-[48px] mt-6">{loading ? 'Logging in…' : 'Log in'}</button>
+      </form>
     </div>
   );
 }

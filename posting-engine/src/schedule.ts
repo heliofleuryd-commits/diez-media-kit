@@ -91,7 +91,9 @@ export interface ScheduleInput {
   folderId: string; items: { fileId: string; trial?: boolean }[];
   startAt: string; gapMinutes?: number;
   /** Use the default peak times from startAt on, instead of a fixed gap. */
-  peak?: boolean; autoShift?: boolean; confirm?: boolean;
+  peak?: boolean;
+  /** Written on the page. Empty or missing: use the caption file in Drive. */
+  caption?: string; autoShift?: boolean; confirm?: boolean;
 }
 
 export async function schedule(run: Run, input: ScheduleInput) {
@@ -116,9 +118,10 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   const problems: string[] = [];
   const base = picked[0].base, words = captionOf(c, base), cover = coverOf(c, base);
-  if (!words) problems.push(`No caption: ${base.toUpperCase() || 'caption'}.txt or caption.txt is missing from this folder.`);
-  const caption = words ? await readCaption(run, words) : '';
-  if (words) problems.push(...checkCaption(caption));
+  const written = typeof input.caption === 'string' ? input.caption.replace(/\r\n?/g, '\n').trim() : '';
+  if (!words && !written) problems.push(`No caption: ${base.toUpperCase() || 'caption'}.txt or caption.txt is missing from this folder.`);
+  const caption = written || (words ? await readCaption(run, words) : '');
+  if (caption || words) problems.push(...checkCaption(caption));
 
   const thumbs = new Map<string, DriveFile>();
   const noThumb: string[] = [];

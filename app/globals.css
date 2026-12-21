@@ -163,3 +163,18 @@ button:focus-visible,
     transform: none !important;
   }
 }
+
+/* ─── Studio: every page behind the login ────────────────────────────────────── */
+.studio { background: #f5f4fb; color: #17132a; color-scheme: light; font-size: 14px; line-height: 1.5; }
+.studio ::selection { background: #ddd0fb; color: #17132a; }
+.studio :is(a, button, [role="button"]):focus-visible { outline: 3px solid #a78bfa; outline-offset: 2px; }
+.studio :is(input, textarea, select):focus-visible { outline: 3px solid #ddd0fb; border-color: #7c3aed; }
+@layer components {
+  .btn-primary, .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-default;
+  }
+  .btn-primary { @apply bg-accent text-white hover:bg-[#5b21b6]; }
+  .btn-ghost { @apply bg-white border border-line text-ink hover:bg-[#fbfaff] hover:border-[#c9bff0]; }
+  .field { @apply w-full min-h-[42px] rounded-xl bg-white border border-[#cfc8e2] px-3.5 py-2 text-sm text-ink placeholder:text-[#746e87]; }
+  .panel { @apply rounded-2xl bg-white border border-line; }
+}

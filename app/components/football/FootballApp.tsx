@@ -1,5 +1,7 @@
 'use client';
 
+import { PageHeader } from '@/app/components/ui';
+
 import { useState, useCallback, useRef, useEffect, Component, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 
@@ -10,8 +12,8 @@ class ThreeErrorBoundary extends Component<{ children: ReactNode }, { err: strin
     if (this.state.err) return (
       <div className="w-full h-full flex flex-col items-center justify-center bg-[#050810] gap-2">
         <span className="text-red-400 text-xs font-mono">3D error — check console</span>
-        <span className="text-white/20 text-[9px] font-mono max-w-sm text-center break-all">{this.state.err}</span>
-        <button onClick={() => this.setState({ err: null })} className="text-[9px] text-violet-400 border border-violet-400/30 px-3 py-1 rounded mt-1">Retry</button>
+        <span className="text-white/20 text-xs font-mono max-w-sm text-center break-all">{this.state.err}</span>
+        <button onClick={() => this.setState({ err: null })} className="text-xs text-violet-400 border border-violet-400/30 px-3 py-1 rounded mt-1">Retry</button>
       </div>
     );
     return this.props.children;
@@ -25,7 +27,7 @@ import { AnimationTimeline } from './AnimationTimeline';
 
 const Pitch3D = dynamic(() => import('./Pitch3D').then(m => m.Pitch3D), { ssr: false, loading: () => (
   <div className="w-full h-full flex items-center justify-center bg-[#0a0e14]">
-    <span className="text-[10px] text-white/30">Loading 3D…</span>
+    <span className="text-xs text-white/30">Loading 3D…</span>
   </div>
 ) });
 import { TEST_SCENE } from './testScene';
@@ -261,7 +263,7 @@ export function FootballApp() {
   };
 
   // ── Chat ──────────────────────────────────────────────────────────────────────
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chatMessages, chatLoading]);
+  useEffect(() => { if (chatMessages.length > 1) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chatMessages, chatLoading]);
 
   const handleChatSend = async () => {
     const text = chatInput.trim();
@@ -312,20 +314,18 @@ export function FootballApp() {
 
   // ── Render ────────────────────────────────────────────────────────────────────
   return (
-    <div className="flex h-full bg-[#0f1117] text-gray-900 overflow-hidden select-none">
+    <div className="flex flex-col h-full text-ink">
+    <PageHeader title="Tactics Board" sub="Set up a play, then animate it" />
+    <div className="flex-1 min-h-0 overflow-x-auto"><div className="flex h-full min-w-[960px] overflow-hidden select-none">
 
       {/* ── LEFT: Config ─────────────────────────────────────────────────────── */}
-      <aside className="shrink-0 flex flex-col overflow-hidden bg-white border-r border-gray-200" style={{ width: leftWidth }}>
+      <aside className="shrink-0 flex flex-col overflow-hidden bg-white border-r border-line" style={{ width: leftWidth }}>
         {/* Header */}
-        <div className="px-3 py-2.5 border-b border-gray-100 shrink-0">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-base">⚽</span>
-            <h1 className="font-black text-[10px] tracking-widest uppercase text-gray-900">Tactics Studio</h1>
-          </div>
-          <div className="flex rounded-lg bg-gray-100 p-0.5 text-[10px] font-semibold">
+        <div className="px-3 py-2.5 border-b border-line shrink-0">
+          <div className="flex rounded-lg bg-soft p-0.5 text-xs font-semibold">
             {(['single-team', 'two-team'] as const).map(m => (
               <button key={m} onClick={() => setScene(s => ({ ...s, mode: m }))}
-                className={`flex-1 py-1 rounded-md transition-all ${scene.mode === m ? 'bg-white shadow text-gray-900' : 'text-gray-500'}`}>
+                className={`flex-1 py-1 rounded-md transition-all ${scene.mode === m ? 'bg-white shadow text-ink' : 'text-dim'}`}>
                 {m === 'single-team' ? 'Drill' : 'Match'}
               </button>
             ))}
@@ -333,32 +333,32 @@ export function FootballApp() {
         </div>
 
         {/* Left tabs */}
-        <div className="flex border-b border-gray-100 text-[9px] font-bold shrink-0">
+        <div className="flex border-b border-line text-xs font-bold shrink-0">
           {(['team', 'templates'] as const).map(t => (
             <button key={t} onClick={() => setLeftTab(t)}
-              className={`flex-1 py-1.5 transition-all capitalize ${leftTab === t ? 'border-b-2 border-violet-600 text-violet-700' : 'text-gray-400'}`}>
-              {t === 'team' ? '⚙ Config' : '📂 Templates'}
+              className={`flex-1 py-2.5 transition-colors capitalize ${leftTab === t ? 'border-b-2 border-violet-600 text-violet-700' : 'text-dim'}`}>
+              {t === 'team' ? 'Teams' : 'Templates'}
             </button>
           ))}
         </div>
 
         {leftTab === 'team' && (<>
-          <div className="flex border-b border-gray-100 text-[9px] font-bold shrink-0">
+          <div className="flex border-b border-line text-xs font-bold shrink-0">
             <button onClick={() => setTeamTab('home')}
-              className={`flex-1 py-1.5 transition-all ${teamTab === 'home' ? 'border-b-2 border-violet-500 text-violet-700' : 'text-gray-400'}`}>🏠 Home</button>
+              className={`flex-1 py-2.5 transition-colors ${teamTab === 'home' ? 'border-b-2 border-violet-500 text-violet-700' : 'text-dim'}`}>Home</button>
             {scene.mode === 'two-team' && (
               <button onClick={() => setTeamTab('away')}
-                className={`flex-1 py-1.5 transition-all ${teamTab === 'away' ? 'border-b-2 border-violet-500 text-violet-700' : 'text-gray-400'}`}>✈ Away</button>
+                className={`flex-1 py-2.5 transition-colors ${teamTab === 'away' ? 'border-b-2 border-violet-500 text-violet-700' : 'text-dim'}`}>Away</button>
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-2.5 space-y-3 select-text">
             {/* Club presets */}
             <div>
-              <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Club preset</label>
+              <label className="text-xs font-bold text-dim block mb-1">Club preset</label>
               <div className="grid grid-cols-3 gap-1">
                 {Object.entries(TEAM_PRESETS).map(([key, val]) => (
                   <button key={key} onClick={() => updateTeam(teamTab, { primaryColor: val.primary, secondaryColor: val.secondary })}
-                    className="text-[8px] py-1 px-1 rounded border border-gray-200 hover:border-violet-400 hover:bg-violet-50 transition-all truncate text-left leading-tight"
+                    className="text-xs py-1 px-1 rounded border border-line hover:border-violet-400 hover:bg-violet-50 transition-all truncate text-left leading-tight"
                     style={{ borderLeftColor: val.primary, borderLeftWidth: 3 }}>{val.name}</button>
                 ))}
               </div>
@@ -367,8 +367,8 @@ export function FootballApp() {
                 if (!matchedClub || !STARTING_XI[CLUB_KEY_TO_STARTING_XI_KEY[matchedClub]]) return null;
                 return (
                   <button onClick={() => applyStartingXI(teamTab, matchedClub)}
-                    className="w-full mt-1 text-[9px] py-1.5 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 font-bold hover:bg-violet-100 transition-all">
-                    ⚡ Apply {TEAM_PRESETS[matchedClub].name} XI
+                    className="w-full mt-1 text-xs py-1.5 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 font-bold hover:bg-violet-100 transition-all">
+                    Apply {TEAM_PRESETS[matchedClub].name} XI
                   </button>
                 );
               })()}
@@ -376,38 +376,38 @@ export function FootballApp() {
             {/* Formation */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider">Formation</label>
-                <button onClick={() => resetFormation(teamTab)} className="text-[8px] text-violet-500 hover:text-violet-700 font-semibold">Reset</button>
+                <label className="text-xs font-bold text-dim">Formation</label>
+                <button onClick={() => resetFormation(teamTab)} className="text-xs text-violet-500 hover:text-violet-700 font-semibold">Reset</button>
               </div>
               <select value={activeTeam.formation} onChange={e => updateTeam(teamTab, { formation: e.target.value })}
-                className="w-full text-[10px] border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400">
+                className="w-full text-xs border border-line rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400">
                 {FORMATIONS_LIST.map(f => <option key={f} value={f}>{f}</option>)}
               </select>
             </div>
             {/* Colors */}
             <div>
-              <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Kit colors</label>
+              <label className="text-xs font-bold text-dim block mb-1">Kit colors</label>
               <div className="flex gap-2">
                 {[{ label: 'Ring', key: 'primaryColor' }, { label: 'Fill', key: 'secondaryColor' }].map(({ label, key }) => (
                   <div key={key} className="flex-1">
-                    <span className="text-[8px] text-gray-400 block mb-0.5">{label}</span>
+                    <span className="text-xs text-dim block mb-0.5">{label}</span>
                     <input type="color" value={activeTeam[key as 'primaryColor' | 'secondaryColor']}
                       onChange={e => updateTeam(teamTab, { [key]: e.target.value })}
-                      className="w-full h-7 rounded border border-gray-200 cursor-pointer p-0.5" />
+                      className="w-full h-7 rounded border border-line cursor-pointer p-0.5" />
                   </div>
                 ))}
               </div>
             </div>
             {/* Players */}
             <div>
-              <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Players</label>
+              <label className="text-xs font-bold text-dim block mb-1">Players</label>
               <div className="space-y-0.5 max-h-40 overflow-y-auto pr-1">
                 {activeTeam.slots.map(slot => (
                   <button key={slot.slotId} onClick={() => { setPickerSlot({ team: teamTab, slotId: slot.slotId }); setSelectedSlot({ team: teamTab, slotId: slot.slotId }); }}
-                    className={`w-full flex items-center gap-1.5 text-[9px] px-2 py-1 rounded-lg border transition-all hover:border-violet-300 hover:bg-violet-50 ${selectedSlot?.slotId === slot.slotId && selectedSlot?.team === teamTab ? 'border-violet-400 bg-violet-50' : 'border-gray-100 bg-gray-50'}`}>
-                    <span className="w-6 text-center font-black text-gray-500 text-[8px]">{slot.slotId}</span>
-                    <span className="flex-1 text-left text-gray-700 font-semibold truncate">
-                      {slot.playerId ? slot.playerId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : <span className="text-gray-300 italic">empty</span>}
+                    className={`w-full flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg border transition-all hover:border-violet-300 hover:bg-violet-50 ${selectedSlot?.slotId === slot.slotId && selectedSlot?.team === teamTab ? 'border-violet-400 bg-violet-50' : 'border-line bg-soft'}`}>
+                    <span className="w-6 text-center font-black text-dim text-xs">{slot.slotId}</span>
+                    <span className="flex-1 text-left text-ink font-semibold truncate">
+                      {slot.playerId ? slot.playerId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : <span className="text-dim italic">empty</span>}
                     </span>
                   </button>
                 ))}
@@ -415,9 +415,9 @@ export function FootballApp() {
             </div>
             {/* Ball */}
             <div>
-              <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Ball with</label>
+              <label className="text-xs font-bold text-dim block mb-1">Ball with</label>
               <select value={scene.ball.ownerSlot ?? ''} onChange={e => setScene(s => ({ ...s, ball: { ...s.ball, ownerSlot: e.target.value || null } }))}
-                className="w-full text-[10px] border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400">
+                className="w-full text-xs border border-line rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400">
                 <option value="">No ball</option>
                 {scene.teams.home.slots.map(s => <option key={`home.${s.slotId}`} value={`home.${s.slotId}`}>Home – {s.slotId}</option>)}
                 {scene.mode === 'two-team' && scene.teams.away?.slots.map(s => <option key={`away.${s.slotId}`} value={`away.${s.slotId}`}>Away – {s.slotId}</option>)}
@@ -425,9 +425,9 @@ export function FootballApp() {
             </div>
             {/* Scene name */}
             <div>
-              <label className="text-[8px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Scene name</label>
+              <label className="text-xs font-bold text-dim block mb-1">Scene name</label>
               <input type="text" value={scene.name} onChange={e => setScene(s => ({ ...s, name: e.target.value }))}
-                className="w-full text-[10px] border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+                className="w-full text-xs border border-line rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400" />
             </div>
           </div>
         </>)}
@@ -448,50 +448,48 @@ export function FootballApp() {
         onMouseDown={e => startDrag(e, 'x', leftWidth, delta => setLeftWidth(Math.max(200, Math.min(460, leftWidth + delta))))} />
 
       {/* ── CENTER: Preview + Timeline ──────────────────────────────────────── */}
-      <main className="flex-1 flex flex-col min-w-0 bg-gray-100 overflow-hidden">
+      <main className="flex-1 flex flex-col min-w-0 bg-soft overflow-hidden">
 
         {/* Center tab bar */}
-        <div className="flex border-b border-gray-200 bg-white text-[10px] font-bold shrink-0">
+        <div className="flex border-b border-line bg-white text-[13px] font-bold shrink-0 whitespace-nowrap">
           <button onClick={() => setCenterTab('preview')}
-            className={`px-5 py-2.5 transition-all flex items-center gap-1.5 ${centerTab === 'preview' ? 'border-b-2 border-violet-600 text-violet-700' : 'text-gray-400 hover:text-gray-600'}`}>
-            <span>▶</span> Preview
+            className={`px-5 py-2.5 transition-all flex items-center gap-1.5 ${centerTab === 'preview' ? 'border-b-2 border-violet-600 text-violet-700' : 'text-dim hover:text-dim'}`}>
+            Preview
           </button>
           <button onClick={() => setCenterTab('edit')}
-            className={`px-5 py-2.5 transition-all flex items-center gap-1.5 ${centerTab === 'edit' ? 'border-b-2 border-violet-600 text-violet-700' : 'text-gray-400 hover:text-gray-600'}`}>
-            <span>✏</span> Edit Pitch
+            className={`px-5 py-2.5 transition-all flex items-center gap-1.5 ${centerTab === 'edit' ? 'border-b-2 border-violet-600 text-violet-700' : 'text-dim hover:text-dim'}`}>
+            Edit pitch
           </button>
           <div className="flex-1" />
           {/* 2D/3D toggle (only in preview mode) */}
           {centerTab === 'preview' && (
             <div className="flex items-center gap-2 px-3">
-              <div className="flex rounded-md bg-gray-100 p-0.5 text-[9px] font-bold gap-0.5">
+              <div className="flex rounded-md bg-soft p-0.5 text-xs font-bold gap-0.5">
                 <button onClick={() => setView3D(false)}
-                  className={`px-2 py-0.5 rounded transition-all ${!view3D ? 'bg-violet-600 text-white shadow' : 'text-gray-500 hover:text-gray-700'}`}>2D</button>
+                  className={`px-2 py-0.5 rounded transition-all ${!view3D ? 'bg-accent text-white shadow' : 'text-dim hover:text-ink'}`}>2D</button>
                 <button onClick={() => setView3D(true)}
-                  className={`px-2 py-0.5 rounded transition-all ${view3D ? 'bg-violet-600 text-white shadow' : 'text-gray-500 hover:text-gray-700'}`}>3D</button>
+                  className={`px-2 py-0.5 rounded transition-all ${view3D ? 'bg-accent text-white shadow' : 'text-dim hover:text-ink'}`}>3D</button>
               </div>
               {view3D
-                ? <button onClick={() => setPlaying3D(p => !p)} className="text-[10px] text-gray-500 hover:text-gray-800 font-mono">{playing3D ? '⏸' : '▶'}</button>
-                : <span className="text-[9px] font-mono text-gray-400">{duration}s · 30fps</span>
+                ? <button onClick={() => setPlaying3D(p => !p)} className="text-xs text-dim hover:text-ink font-mono">{playing3D ? '⏸' : '▶'}</button>
+                : <span className="text-xs font-mono text-dim">{duration}s</span>
               }
             </div>
           )}
-          <div className="flex items-center gap-2 pr-3 text-[9px] text-gray-400">
-            <span className="font-bold text-gray-700">{scene.name}</span>
-            <span>{scene.teams.home.formation}{scene.teams.away ? ` vs ${scene.teams.away.formation}` : ''}</span>
-            <span>{actions.length} actions</span>
+          <div className="flex items-center min-w-0 pr-3 text-xs">
+            <span className="font-bold text-ink truncate">{scene.name}</span>
           </div>
         </div>
 
         {/* Preview / Edit area */}
-        <div className="flex items-center justify-center overflow-hidden bg-gray-100" style={{ height: previewHeightPx, minHeight: 200 }}>
+        <div className="flex items-center justify-center overflow-hidden bg-soft" style={{ height: previewHeightPx, minHeight: 200 }}>
           {centerTab === 'preview' ? (
             view3D
               ? <ThreeErrorBoundary><Pitch3D scene={scene} actions={actions} durationSeconds={duration} frame={frame3D} playing={playing3D} /></ThreeErrorBoundary>
               : <FootballPreview scene={scene} actions={actions} durationSeconds={duration} playerKey={playerKey} fill />
           ) : (
             <div className="flex flex-col items-center justify-center w-full h-full p-4">
-              <p className="text-[9px] text-gray-400 mb-2"><strong>Drag</strong> players to reposition · <strong>Click</strong> to assign</p>
+              <p className="text-xs text-dim mb-2"><strong>Drag</strong> players to reposition · <strong>Click</strong> to assign</p>
               <PitchEditor scene={scene} onUpdatePosition={updatePosition} onSelectSlot={handleSelectSlot} selectedSlot={selectedSlot}
                 height={Math.min(previewHeightPx - 60, 560)} />
             </div>
@@ -513,23 +511,23 @@ export function FootballApp() {
         onMouseDown={e => startDrag(e, 'x', rightWidth, delta => setRightWidth(Math.max(260, Math.min(520, rightWidth - delta))))} />
 
       {/* ── RIGHT: AI Director ───────────────────────────────────────────────── */}
-      <aside className="shrink-0 flex flex-col bg-white border-l border-gray-200 overflow-hidden" style={{ width: rightWidth }}>
+      <aside className="shrink-0 flex flex-col bg-white border-l border-line overflow-hidden" style={{ width: rightWidth }}>
 
         {/* Header */}
-        <div className="px-4 py-3 border-b border-gray-100 shrink-0">
+        <div className="px-4 py-3 border-b border-line shrink-0">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="font-black text-xs tracking-widest uppercase text-gray-900">AI Director</h2>
+            <h2 className="font-black text-xs text-ink">AI Director</h2>
             {directorTab === 'chat' && chatMessages.length > 1 && (
-              <button onClick={() => setChatMessages([WELCOME])} className="text-[9px] text-gray-400 hover:text-red-500 font-semibold">Clear</button>
+              <button onClick={() => setChatMessages([WELCOME])} className="text-xs text-dim hover:text-red-500 font-semibold">Clear</button>
             )}
           </div>
-          <div className="flex rounded-lg bg-gray-100 p-0.5 text-[10px] font-bold">
+          <div className="flex rounded-lg bg-soft p-0.5 text-xs font-bold">
             <button onClick={() => setDirectorTab('chat')}
-              className={`flex-1 py-1.5 rounded-md transition-all ${directorTab === 'chat' ? 'bg-white shadow text-gray-900' : 'text-gray-400'}`}>
+              className={`flex-1 py-1.5 rounded-md transition-all ${directorTab === 'chat' ? 'bg-white shadow text-ink' : 'text-dim'}`}>
               AI Chat
             </button>
             <button onClick={() => setDirectorTab('script')}
-              className={`flex-1 py-1.5 rounded-md transition-all ${directorTab === 'script' ? 'bg-white shadow text-violet-700' : 'text-gray-400'}`}>
+              className={`flex-1 py-1.5 rounded-md transition-all ${directorTab === 'script' ? 'bg-white shadow text-violet-700' : 'text-dim'}`}>
               Script Director
             </button>
           </div>
@@ -541,16 +539,16 @@ export function FootballApp() {
             {chatMessages.map(msg => (
               <div key={msg.id} className={`flex items-end gap-1.5 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
                 {msg.role === 'assistant' && (
-                  <div className="w-6 h-6 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shrink-0 mb-0.5 shadow">
-                    <span className="text-[8px] text-white font-black">AI</span>
+                  <div className="w-6 h-6 rounded-full bg-accent flex items-center justify-center shrink-0 mb-0.5 shadow">
+                    <span className="text-[10px] text-white font-bold">AI</span>
                   </div>
                 )}
-                <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[11px] leading-relaxed ${msg.role === 'user' ? 'bg-violet-600 text-white rounded-br-sm' : 'bg-gray-100 text-gray-800 rounded-bl-sm'}`}>
+                <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[13px] leading-relaxed ${msg.role === 'user' ? 'bg-accent text-white rounded-br-sm' : 'bg-soft text-ink rounded-bl-sm'}`}>
                   <p className="whitespace-pre-wrap">{msg.content}</p>
                   {(msg.hasAnimation || msg.hasSceneChanges) && (
                     <div className="flex gap-1 mt-1.5 flex-wrap">
-                      {msg.hasAnimation && <span className="text-[8px] bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full font-bold">✓ Animation</span>}
-                      {msg.hasSceneChanges && <span className="text-[8px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-bold">✓ Positions</span>}
+                      {msg.hasAnimation && <span className="text-xs bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded-full font-bold">Animation</span>}
+                      {msg.hasSceneChanges && <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full font-bold">Positions</span>}
                     </div>
                   )}
                 </div>
@@ -558,10 +556,10 @@ export function FootballApp() {
             ))}
             {chatLoading && (
               <div className="flex items-end gap-1.5">
-                <div className="w-6 h-6 rounded-full bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shrink-0 shadow">
-                  <span className="text-[8px] text-white font-black">AI</span>
+                <div className="w-6 h-6 rounded-full bg-accent flex items-center justify-center shrink-0 shadow">
+                  <span className="text-[10px] text-white font-bold">AI</span>
                 </div>
-                <div className="bg-gray-100 rounded-2xl rounded-bl-sm px-3 py-2.5">
+                <div className="bg-soft rounded-2xl rounded-bl-sm px-3 py-2.5">
                   <div className="flex gap-1 items-center h-3">
                     {[0, 150, 300].map(d => (
                       <span key={d} className="w-1.5 h-1.5 rounded-full bg-gray-400 animate-bounce" style={{ animationDelay: `${d}ms` }} />
@@ -572,79 +570,78 @@ export function FootballApp() {
             )}
             <div ref={chatEndRef} />
           </div>
-          <div className="border-t border-gray-100 px-3 pb-3 pt-2 space-y-1.5 shrink-0">
+          <div className="border-t border-line px-3 pb-3 pt-2 space-y-1.5 shrink-0">
             <div className="flex gap-2 items-end">
               <textarea value={chatInput} onChange={e => setChatInput(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleChatSend(); } }}
                 placeholder="Describe a tactic, move players, ask a question… (Enter)"
-                rows={2} className="flex-1 text-xs border border-gray-200 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder-gray-300 leading-relaxed select-text" />
+                rows={2} className="flex-1 text-xs border border-line rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder:text-[#746e87] leading-relaxed select-text" />
               <button onClick={handleChatSend} disabled={chatLoading || !chatInput.trim()}
                 className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all disabled:opacity-40 shadow"
-                style={{ background: 'linear-gradient(135deg,#7c3aed,#4f46e5)' }}>
+                style={{ background: '#6d28d9' }}>
                 {chatLoading ? <span className="animate-spin text-white text-sm">↻</span> : <span className="text-white font-black" style={{ marginTop: '-1px' }}>↑</span>}
               </button>
             </div>
             <div className="flex items-center justify-between">
-              <button onClick={handleRender} disabled={rendering} className="text-[9px] text-gray-400 hover:text-gray-700 font-semibold">
-                {rendering ? 'Exporting…' : '⬇ Export JSON'}
+              <button onClick={handleRender} disabled={rendering} className="text-xs text-dim hover:text-ink font-semibold">
+                {rendering ? 'Exporting…' : 'Export JSON'}
               </button>
               <div className="flex gap-2">
-                <button onClick={() => { setActions(SAMPLE_ANIMATION); setDuration(SAMPLE_DURATION); }} className="text-[9px] text-violet-500 hover:text-violet-700 font-semibold">Sample</button>
-                <button onClick={() => setActions([])} className="text-[9px] text-red-400 hover:text-red-600 font-semibold">Clear</button>
+                <button onClick={() => { setActions(SAMPLE_ANIMATION); setDuration(SAMPLE_DURATION); }} className="text-xs text-violet-500 hover:text-violet-700 font-semibold">Sample</button>
+                <button onClick={() => setActions([])} className="text-xs text-red-400 hover:text-red-600 font-semibold">Clear</button>
               </div>
             </div>
-            {renderError && <div className="text-[9px] text-red-500 bg-red-50 border border-red-200 rounded px-2 py-1">{renderError}</div>}
+            {renderError && <div className="text-xs text-red-500 bg-red-50 border border-red-200 rounded px-2 py-1">{renderError}</div>}
           </div>
         </>)}
 
         {/* ── SCRIPT DIRECTOR ── */}
         {directorTab === 'script' && (<>
-          <div className="p-3 border-b border-gray-100 space-y-2 shrink-0">
-            <p className="text-[10px] text-gray-500 leading-relaxed">Paste your TikTok script. Claude identifies every tactical moment and generates synced clips.</p>
+          <div className="p-3 border-b border-line space-y-2 shrink-0">
+            <p className="text-xs text-dim leading-relaxed">Paste your TikTok script. Claude identifies every tactical moment and generates synced clips.</p>
             <input ref={audioInputRef} type="file" accept="audio/*" className="hidden"
               onChange={e => e.target.files?.[0] && handleTranscribe(e.target.files[0])} />
             <button onClick={() => audioInputRef.current?.click()} disabled={transcribing}
-              className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-dashed border-violet-300 text-[10px] font-bold text-violet-600 hover:bg-violet-50 transition-all disabled:opacity-50">
-              {transcribing ? <><span className="animate-spin inline-block w-3 h-3 border-2 border-violet-600 border-t-transparent rounded-full" /> Transcribing…</> : <><span>🎙</span> Upload MP3</>}
+              className="w-full flex items-center justify-center gap-2 py-2 rounded-xl border border-dashed border-violet-300 text-xs font-bold text-accent hover:bg-violet-50 transition-all disabled:opacity-50">
+              {transcribing ? <><span className="animate-spin inline-block w-3 h-3 border-2 border-violet-600 border-t-transparent rounded-full" /> Transcribing…</> : <>Upload MP3</>}
             </button>
-            {transcribeError && <div className="text-[9px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">{transcribeError}</div>}
+            {transcribeError && <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">{transcribeError}</div>}
             <textarea value={script} onChange={e => { setScript(e.target.value); setGenerateError(null); }}
               placeholder="Paste full commentary script here…" rows={7}
-              className="w-full text-xs border border-gray-200 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder-gray-300 select-text" />
+              className="w-full text-xs border border-line rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder:text-[#746e87] select-text" />
             <button onClick={handleGenerateScript} disabled={generating || !script.trim()}
               className="w-full py-2.5 rounded-xl text-white text-xs font-black tracking-wide disabled:opacity-40 flex items-center justify-center gap-2"
-              style={{ background: 'linear-gradient(135deg,#7c3aed,#4f46e5)' }}>
-              {generating ? <><span className="animate-spin inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full" /> Analysing…</> : <>✨ Generate Animation Clips</>}
+              style={{ background: '#6d28d9' }}>
+              {generating ? <><span className="animate-spin inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full" /> Analysing…</> : <>Generate Animation Clips</>}
             </button>
-            {generateError && <div className="text-[9px] text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1.5">{generateError}</div>}
+            {generateError && <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1.5">{generateError}</div>}
           </div>
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {clips.length === 0 && (
               <div className="text-center py-8">
-                <p className="text-2xl mb-2">🎬</p>
-                <p className="text-[10px] text-gray-400 leading-relaxed">Animation clips will appear here.<br />Each syncs to a moment in your script.</p>
+                <p className="text-xs text-dim leading-relaxed">Animation clips will appear here.<br />Each syncs to a moment in your script.</p>
               </div>
             )}
             {clips.length > 0 && (
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[8px] font-bold tracking-widest uppercase text-gray-400">{clips.length} clips</span>
-                <button onClick={() => clips.forEach(handleExportClipJson)} className="text-[9px] px-2 py-0.5 rounded bg-gray-100 text-gray-600 hover:bg-gray-200 font-semibold">All</button>
+                <span className="text-xs font-bold text-dim">{clips.length} clips</span>
+                <button onClick={() => clips.forEach(handleExportClipJson)} className="text-xs px-2 py-0.5 rounded bg-soft text-dim hover:bg-gray-200 font-semibold">All</button>
               </div>
             )}
             {clips.map((clip, i) => {
               const isActive = activeClipId === clip.id;
               return (
-                <div key={clip.id} className={`rounded-xl border p-2.5 transition-all ${isActive ? 'border-violet-400 bg-violet-50 ring-2 ring-violet-200' : 'border-gray-200 bg-gray-50 hover:border-violet-300'}`}>
+                <div key={clip.id} className={`rounded-xl border p-2.5 transition-all ${isActive ? 'border-violet-400 bg-violet-50 ring-2 ring-violet-200' : 'border-line bg-soft hover:border-violet-300'}`}>
                   <div className="flex items-start gap-1.5">
-                    <span className="shrink-0 w-5 h-5 rounded-full bg-violet-100 text-violet-700 text-[8px] font-black flex items-center justify-center mt-0.5">{i + 1}</span>
+                    <span className="shrink-0 w-5 h-5 rounded-full bg-violet-100 text-violet-700 text-xs font-black flex items-center justify-center mt-0.5">{i + 1}</span>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[10px] font-black text-gray-900 leading-tight">{clip.label}</p>
-                      <p className="text-[9px] text-gray-400 mt-0.5 leading-snug">{clip.description}</p>
+                      <p className="text-xs font-black text-ink leading-tight">{clip.label}</p>
+                      <p className="text-xs text-dim mt-0.5 leading-snug">{clip.description}</p>
                       <div className="flex gap-1 mt-1.5">
                         <button onClick={() => { setActions(clip.actions); setDuration(clip.duration); setActiveClipId(clip.id); setCenterTab('preview'); }}
-                          className="text-[9px] px-2.5 py-1 rounded-lg bg-violet-600 text-white font-bold hover:bg-violet-700">Preview</button>
+                          className="text-xs px-2.5 py-1 rounded-lg bg-accent text-white font-bold hover:bg-accent">Preview</button>
                         <button onClick={() => handleExportClipJson(clip)}
-                          className="text-[9px] px-2.5 py-1 rounded-lg bg-gray-200 text-gray-600 font-bold hover:bg-gray-300">Export</button>
+                          className="text-xs px-2.5 py-1 rounded-lg bg-gray-200 text-dim font-bold hover:bg-gray-300">Export</button>
                       </div>
                     </div>
                   </div>
@@ -663,6 +660,7 @@ export function FootballApp() {
           onSelect={assignPlayer} onClose={() => setPickerSlot(null)}
         />
       )}
+    </div></div>
     </div>
   );
 }

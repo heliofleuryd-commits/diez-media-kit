@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import { CopyButton, PageHeader } from '@/app/components/ui';
+import { Icon } from '@/app/components/ui/icons';
 
 interface SkillMeta {
   id: string;
@@ -32,61 +34,22 @@ function formatBytes(b: number) {
   return b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`;
 }
 
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+function SkillCard({ skill }: { skill: SkillMeta }) {
   return (
-    <button
-      onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
-      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors text-[10px] font-bold uppercase tracking-wider text-gray-500"
-    >
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
-      </svg>
-      {copied ? 'Copied ✓' : label}
-    </button>
-  );
-}
-
-function SkillRow({ skill }: { skill: SkillMeta }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="rounded-xl border border-gray-200 overflow-hidden bg-white">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-gray-50 transition-colors"
-      >
-        <div className="flex-1 min-w-0">
-          <div className="font-bold text-[12.5px] text-gray-900 truncate">{skill.name}</div>
-          <div className="text-[10px] text-gray-400 font-semibold mt-0.5">{formatBytes(skill.size)} · updated {new Date(skill.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
-        </div>
-        <a
-          href={`/api/football/skills/${skill.id}`}
-          onClick={e => e.stopPropagation()}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider text-white shrink-0"
-          style={{ background: 'linear-gradient(135deg,#7c3aed,#4f46e5)' }}
-        >
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-          </svg>
-          Download
-        </a>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-          className="text-gray-400 transition-transform shrink-0" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
-      {open && (
-        <div className="border-t border-gray-100 px-3.5 py-2.5">
-          <p className="text-[11px] text-gray-500 leading-relaxed">{skill.description}</p>
-        </div>
-      )}
+    <div className="panel p-5 flex flex-col items-start">
+      <h3 className="font-bold text-[15px] text-ink">{skill.name}</h3>
+      <p className="text-sm text-dim mt-1.5 line-clamp-3" title={skill.description}>{skill.description}</p>
+      <div className="flex items-center justify-between gap-3 w-full mt-auto pt-4">
+        <span className="text-xs text-dim">{formatBytes(skill.size)}, {new Date(skill.updatedAt).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}</span>
+        <a href={`/api/football/skills/${skill.id}`} className="btn-ghost"><Icon name="download" size={16} />Download</a>
+      </div>
     </div>
   );
 }
 
 export function SkillsLibrary() {
   const [skills, setSkills] = useState<SkillMeta[] | null>(null);
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     fetch('/api/football/skills').then(r => r.json()).then(d => { if (d.ok) setSkills(d.skills); }).catch(() => {});
@@ -96,50 +59,38 @@ export function SkillsLibrary() {
     if (!skills) return [];
     const byCategory = new Map<string, SkillMeta[]>();
     for (const s of skills) {
+      if (!`${s.name} ${s.description} ${s.category}`.toLowerCase().includes(q.trim().toLowerCase())) continue;
       if (!byCategory.has(s.category)) byCategory.set(s.category, []);
       byCategory.get(s.category)!.push(s);
     }
     return Array.from(byCategory.entries());
-  }, [skills]);
+  }, [skills, q]);
 
   return (
-    <div className="h-full overflow-y-auto bg-white">
-      <div className="max-w-3xl mx-auto px-5 py-6">
-        <div className="mb-6">
-          <h1 className="text-xl font-black text-gray-900 tracking-tight">Skill Library</h1>
-          <p className="text-[12px] text-gray-500 mt-1">
-            Voice profiles and format templates extracted from top football creators — download any skill and load it into Claude to write in that exact style.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3.5 mb-6">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">How to use — paste this prompt with the skill attached</span>
-            <CopyButton text={MASTER_PROMPT} label="Copy prompt" />
-          </div>
-          <pre className="text-[10.5px] text-gray-600 leading-relaxed whitespace-pre-wrap font-mono overflow-x-auto">{MASTER_PROMPT}</pre>
-          <ol className="mt-3 space-y-1 text-[11px] text-gray-500">
-            <li>1. Download the skill file (.md) below.</li>
-            <li>2. In Claude Desktop, attach it to a chat (or add it to a Project's Knowledge).</li>
-            <li>3. Paste the prompt above, swap in your topic, and send.</li>
+    <div className="flex flex-col h-full">
+      <PageHeader title="Skill Library" sub="Creator styles you can load into Claude">
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search skills" aria-label="Search skills" className="field sm:!w-64" />
+      </PageHeader>
+      <div className="flex-1 min-h-0 overflow-y-auto"><div className="max-w-6xl mx-auto px-5 sm:px-7 py-6 space-y-8">
+        <details className="panel px-5 py-4">
+          <summary className="cursor-pointer font-bold text-ink">How to use a skill</summary>
+          <ol className="list-decimal list-inside mt-3 space-y-1 text-sm text-dim">
+            <li>Download a skill below.</li>
+            <li>Attach it to a chat in Claude, or add it to a project.</li>
+            <li>Paste this prompt, put in your topic and send.</li>
           </ol>
-        </div>
-
-        {skills === null ? (
-          <p className="text-[11px] text-gray-400 italic">Loading…</p>
-        ) : (
-          <div className="space-y-6">
-            {grouped.map(([category, items]) => (
-              <div key={category}>
-                <h2 className="text-[11px] font-black uppercase tracking-widest text-gray-400 mb-2">{category} · {items.length}</h2>
-                <div className="space-y-2">
-                  {items.map(s => <SkillRow key={s.id} skill={s} />)}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          <div className="my-3"><CopyButton text={MASTER_PROMPT} label="Copy prompt" /></div>
+          <pre className="rounded-xl bg-soft p-4 text-[13px] text-ink whitespace-pre-wrap font-sans">{MASTER_PROMPT}</pre>
+        </details>
+        {skills === null ? <p className="text-sm text-dim">Loading skills…</p>
+          : !grouped.length ? <p className="text-sm text-dim">No skills match "{q}".</p>
+          : grouped.map(([category, items]) => (
+            <section key={category}>
+              <h2 className="text-lg font-bold text-ink mb-3">{category} <span className="font-semibold text-dim">{items.length}</span></h2>
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{items.map(s => <SkillCard key={s.id} skill={s} />)}</div>
+            </section>
+          ))}
+      </div></div>
     </div>
   );
 }

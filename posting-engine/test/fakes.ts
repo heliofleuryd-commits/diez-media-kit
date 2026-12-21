@@ -78,6 +78,10 @@ export class Fakes {
     // The diez.gg site
     if (path === '/upload') return send({});
     if (path === '/api/admin/session') { const ok = q.headers.cookie === 'admin_token=good.admin.token'; return send({ ok }, ok ? 200 : 401); }
+    if (path.startsWith('/preview/')) {
+      if (q.headers.authorization !== 'Bearer drive-access' || !path.endsWith('=s480')) return send({}, 403);
+      s.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(this.picture(path.slice(9, -5))); return;
+    }
     if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly' });
     if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send);
     this.metaCalls.push(`${q.method} ${path}`);
@@ -86,7 +90,7 @@ export class Fakes {
   }
 
   private meta(f: FakeFile) {
-    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
+    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.startsWith('video/') ? { thumbnailLink: `${this.url}/preview/${f.id}=s220` } : {}), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
   }
   private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void) {
     if (q.headers.authorization !== 'Bearer drive-access') return send({ error: { message: 'no' } }, 401);
@@ -110,6 +114,10 @@ export class Fakes {
     s.end(part);
   }
 
+  private picture(id: string) {
+    const hue = [...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 360;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="270" height="480"><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${hue} 80% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 75% 40%)"/></linearGradient><rect width="270" height="480" fill="url(#g)"/></svg>`;
+  }
   private async sha(url: string) {
     const r = await fetch(url, { headers: { 'User-Agent': 'facebookexternalhit/1.1' } });
     if (!r.ok) throw new Error(`Meta could not fetch ${url}: ${r.status}`);

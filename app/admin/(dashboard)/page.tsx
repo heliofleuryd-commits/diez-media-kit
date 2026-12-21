@@ -1,5 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { EmptyState, PageHeader, Segmented } from '@/app/components/ui';
+import { Icon } from '@/app/components/ui/icons';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -41,360 +43,182 @@ function fmtDuration(s: number) {
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-function flag(code: string) {
-  if (!code || code === 'Unknown' || code.length !== 2) return '🌍';
-  return code.toUpperCase().replace(/./g, c => String.fromCodePoint(127397 + c.charCodeAt(0)));
+const names = new Intl.DisplayNames('en-GB', { type: 'region' });
+function country(code: string) {
+  try { return (code?.length === 2 && names.of(code.toUpperCase())) || 'Unknown'; } catch { return 'Unknown'; }
 }
 
-// ─── Bar Chart ────────────────────────────────────────────────────────────────
+// ─── Pieces ───────────────────────────────────────────────────────────────────
 
-function BarChart({ data, color = '#7c3aed' }: { data: Record<string, number>; color?: string }) {
-  const entries = Object.entries(data);
-  const max = Math.max(...entries.map(([, v]) => v), 1);
+const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+/** One bar per day. Point at a day, or move to it with the arrow keys, to read its number. */
+function DailyChart({ data, unit }: { data: Record<string, number>; unit: string }) {
+  const days = Object.entries(data);
+  const [at, setAt] = useState<number | null>(null);
+  const max = Math.max(...days.map(([, v]) => v), 1), total = days.reduce((n, [, v]) => n + v, 0);
+  const shown = at !== null ? days[at] : null;
   return (
-    <div className="w-full">
-      <div className="flex items-end gap-px h-20">
-        {entries.map(([date, count], i) => {
-          const pct = count / max;
-          const isToday = i === entries.length - 1;
-          return (
-            <div
-              key={date}
-              className="flex-1 rounded-t-sm group relative cursor-default"
-              style={{ height: `${Math.max(pct * 80, count > 0 ? 3 : 1)}px`, background: isToday ? color : `${color}55` }}
-            >
-              {count > 0 && (
-                <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-900 border border-gray-700 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
-                  {date.slice(5)}: {count}
-                </div>
-              )}
+    <div>
+      <p className="text-sm text-dim mb-4" aria-live="polite">
+        <strong className="text-2xl font-extrabold text-ink tabular-nums">{(shown ? shown[1] : total).toLocaleString()}</strong>{' '}
+        {unit} {shown ? `on ${day(shown[0])}` : `added up over ${days.length} days`}
+      </p>
+      <div className="flex items-stretch h-44 border-b border-line" role="group" aria-label={`${unit} per day`} tabIndex={0}
+        onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)}
+        onKeyDown={e => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (step) { e.preventDefault(); setAt(i => Math.min(days.length - 1, Math.max(0, (i ?? days.length - (step > 0 ? 1 : 0)) + step))); }
+        }}>
+        {days.map(([d, n], i) => (
+          <div key={d} onMouseEnter={() => setAt(i)} onClick={() => setAt(i)} className="flex-1 flex items-end px-px sm:px-0.5">
+            <div className="w-full rounded-t transition-colors" style={{ height: `${n / max * 100}%`, minHeight: n ? 3 : 0, background: at === null || at === i ? '#7c3aed' : '#cdbcf5' }} />
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between text-xs text-dim mt-2">
+        <span>{days[0] && day(days[0][0])}</span><span>{days.length > 2 && day(days[Math.floor(days.length / 2)][0])}</span><span>Today</span>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string | number; note?: string }) {
+  return (
+    <div className="panel p-5">
+      <p className="text-sm text-dim">{label}</p>
+      <p className="text-3xl font-extrabold tracking-tight tabular-nums mt-1">{typeof value === 'number' ? value.toLocaleString() : value}</p>
+      {note && <p className="text-xs text-dim mt-1">{note}</p>}
+    </div>
+  );
+}
+
+function Ranked({ title, rows, empty }: { title: string; rows: { label: string; value: number; note?: string }[]; empty: string }) {
+  const max = Math.max(...rows.map(r => r.value), 1);
+  return (
+    <section className="panel p-5">
+      <h2 className="font-bold mb-4">{title}</h2>
+      {!rows.length && <p className="text-sm text-dim">{empty}</p>}
+      <ul className="space-y-3.5">
+        {rows.map(r => (
+          <li key={r.label}>
+            <div className="flex justify-between gap-3 text-sm mb-1.5">
+              <span className="truncate">{r.label}</span>
+              <span className="font-bold tabular-nums whitespace-nowrap">{r.value.toLocaleString()}{r.note && <span className="font-medium text-dim"> {r.note}</span>}</span>
             </div>
-          );
-        })}
-      </div>
-      <div className="flex justify-between text-gray-300 text-[10px] mt-1.5">
-        <span>{entries[0]?.[0]?.slice(5)}</span>
-        <span>{entries[Math.floor(entries.length / 2)]?.[0]?.slice(5)}</span>
-        <span>Today</span>
-      </div>
-    </div>
+            <div className="h-2 rounded-full bg-soft overflow-hidden"><div className="h-full rounded-full bg-[#7c3aed]" style={{ width: `${r.value / max * 100}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-// ─── Pill ─────────────────────────────────────────────────────────────────────
-
-function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
-      style={active ? { background: '#7c3aed', color: '#fff' } : { background: '#F4F4F5', color: '#71717A' }}
-    >
-      {children}
-    </button>
-  );
-}
-
-// ─── Stat Card ────────────────────────────────────────────────────────────────
-
-function StatCard({ label, value, sub, highlight }: { label: string; value: string | number; sub?: string; highlight?: boolean }) {
-  return (
-    <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-      <div className="text-[10px] text-gray-400 uppercase tracking-widest mb-3">{label}</div>
-      <div className={`text-3xl font-black tabular-nums ${highlight ? 'text-violet-600' : 'text-gray-900'}`}>
-        {typeof value === 'number' ? value.toLocaleString() : value}
-      </div>
-      {sub && <div className="text-gray-300 text-xs mt-1.5">{sub}</div>}
-    </div>
-  );
-}
+const CTA: Record<string, string> = { temu: '£0 Temu Haul', thunderpick: 'Thunderpick Loadouts', 'lets-talk': "Let's Talk", loadouts: 'All My Loadouts' };
+const percent = (n: number, total: number) => `${total ? Math.round(n / total * 100) : 0}%`;
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export default function AdminDashboard() {
-  const [data, setData]     = useState<AnalyticsData | null>(null);
+  const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [noKV, setNoKV]     = useState(false);
-  const [win, setWin]       = useState<Win>('30d');
-  const [page, setPage]     = useState<PageTab>('all');
+  const [problem, setProblem] = useState<'storage' | 'load' | null>(null);
+  const [win, setWin] = useState<Win>('30d');
+  const [page, setPage] = useState<PageTab>('all');
   const [metric, setMetric] = useState<Metric>('uniques');
 
-  useEffect(() => {
-    fetch('/api/admin/analytics')
-      .then(r => {
-        if (r.status === 401) { window.location.href = '/admin/login'; return null; }
-        return r.json();
-      })
-      .then(d => {
-        if (!d) return;
-        if (d.error) { setNoKV(true); setLoading(false); return; }
-        setData(d);
-        setLoading(false);
-      });
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/admin/analytics');
+      if (r.status === 401) { window.location.href = '/admin/login'; return; }
+      const d = await r.json();
+      if (d.error) setProblem('storage'); else { setData(d); setProblem(null); }
+    } catch { setProblem('load'); }
+    setLoading(false);
   }, []);
+  useEffect(() => { load(); }, [load]);
 
-  // Derived numbers based on filters
-  const s = data?.summary;
-  const unique = s ? (
-    win === '7d'
-      ? (page === 'all' ? s.unique7d : page === 'home' ? s.homeUnique7d : s.loadoutsUnique7d)
-      : (page === 'all' ? s.unique30d : page === 'home' ? s.homeUnique30d : s.loadoutsUnique30d)
-  ) : 0;
-
-  const views = s ? (
-    win === '7d'
-      ? (page === 'all' ? s.views7d : page === 'home' ? s.homeViews7d : s.loadoutsViews7d)
-      : (page === 'all' ? s.views30d : page === 'home' ? s.homeViews30d : s.loadoutsViews30d)
-  ) : 0;
-
-  const avgDur = s
-    ? (page === 'all' ? s.avgDurationAll : page === 'home' ? s.avgDurationHome : s.avgDurationLoadouts)
-    : 0;
-
-  const chartData = data
-    ? (metric === 'uniques'
-        ? (page === 'all' ? data.dailyUniques : page === 'home' ? data.dailyUniquesHome : data.dailyUniquesLoadouts)
-        : (page === 'all' ? data.dailyViews   : page === 'home' ? data.dailyViewsHome   : data.dailyViewsLoadouts))
-    : {};
-
-  const newPct = s && (s.newVisitors30d + s.returningVisitors30d) > 0
-    ? Math.round(s.newVisitors30d / (s.newVisitors30d + s.returningVisitors30d) * 100)
-    : 0;
+  const s = data?.summary, week = win === '7d';
+  const pick = <T,>(all: T, home: T, loadouts: T) => page === 'all' ? all : page === 'home' ? home : loadouts;
+  const daily = data && (metric === 'uniques'
+    ? pick(data.dailyUniques, data.dailyUniquesHome, data.dailyUniquesLoadouts)
+    : pick(data.dailyViews, data.dailyViewsHome, data.dailyViewsLoadouts));
+  const chart = daily && Object.fromEntries(Object.entries(daily).slice(week ? -7 : 0));
+  const devices = Object.entries(data?.deviceCounts ?? {}).sort((a, b) => b[1] - a[1]);
+  const allDevices = devices.reduce((n, [, v]) => n + v, 0);
+  const known = s ? s.newVisitors30d + s.returningVisitors30d : 0;
 
   return (
-    <div className="space-y-5 max-w-5xl">
+    <>
+      <PageHeader title="Analytics" sub="Who visits diez.gg">
+        <Segmented label="Page" value={page} onChange={setPage} options={[{ value: 'all', label: 'All pages' }, { value: 'home', label: 'Home' }, { value: 'loadouts', label: 'Loadouts' }]} />
+        <Segmented label="Period" value={win} onChange={setWin} options={[{ value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }]} />
+        <button onClick={load} disabled={loading} className="btn-ghost"><Icon name="refresh" size={16} className={loading ? 'animate-spin' : ''} />Refresh</button>
+      </PageHeader>
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-black text-gray-900">Analytics</h1>
-          <p className="text-gray-400 text-xs mt-0.5">diez.gg visitor insights</p>
-        </div>
-        <div className="flex gap-1.5">
-          <Pill active={win === '7d'}  onClick={() => setWin('7d')}>7 days</Pill>
-          <Pill active={win === '30d'} onClick={() => setWin('30d')}>30 days</Pill>
-        </div>
-      </div>
+      <div className="max-w-6xl mx-auto px-5 sm:px-7 py-6 space-y-5">
+        {loading && !data && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Loading">{[0, 1, 2, 3].map(i => <div key={i} className="panel h-28 animate-pulse" />)}</div>}
+        {problem && !loading && (
+          <EmptyState icon="chart" title={problem === 'storage' ? 'The visitor database is not connected' : "Couldn't load the numbers"}
+            action={<button onClick={load} className="btn-primary">Try again</button>}>
+            {problem === 'storage' ? 'In Vercel, open this project, go to Storage, connect the Upstash KV database and redeploy.' : 'Check your internet connection.'}
+          </EmptyState>
+        )}
 
-      {loading && (
-        <div className="grid grid-cols-4 gap-4">
-          {[0,1,2,3].map(i => <div key={i} className="bg-gray-50 border border-gray-200 rounded-2xl h-28 animate-pulse" />)}
-        </div>
-      )}
-
-      {noKV && !loading && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-3">
-          <p className="font-bold text-gray-900 text-sm">⚠️ Storage not connected</p>
-          <ol className="text-gray-500 text-sm space-y-1 list-decimal list-inside">
-            <li>Vercel dashboard → your project → <strong className="text-gray-900">Storage</strong></li>
-            <li><strong className="text-gray-900">Connect</strong> your Upstash KV database</li>
-            <li>Redeploy — done</li>
-          </ol>
-        </div>
-      )}
-
-      {data && s && (
-        <>
-          {/* All-time totals */}
-          <div className="grid grid-cols-3 gap-4">
-            <StatCard label="All-time unique visitors" value={s.uniqueAllTime} sub="Every device ever" highlight />
-            <StatCard label="diez.gg unique visitors" value={s.uniqueHomeAllTime} sub="All-time" />
-            <StatCard label="/loadouts unique visitors" value={s.uniqueLoadoutsAllTime} sub="All-time" />
-          </div>
-
-          {/* Page filter */}
-          <div className="flex gap-2">
-            <Pill active={page === 'all'}      onClick={() => setPage('all')}>All Pages</Pill>
-            <Pill active={page === 'home'}     onClick={() => setPage('home')}>diez.gg</Pill>
-            <Pill active={page === 'loadouts'} onClick={() => setPage('loadouts')}>/loadouts</Pill>
-          </div>
-
-          {/* Windowed stats */}
-          <div className="grid grid-cols-4 gap-4">
-            <StatCard label={`Unique visitors (${win})`} value={unique} highlight />
-            <StatCard label={`Page views (${win})`} value={views} />
-            <StatCard label="Avg time on page" value={avgDur > 0 ? fmtDuration(avgDur) : '—'} sub="last 30 days" />
-            <StatCard label={`CTA clicks (${win})`} value={win === '7d' ? s.ctaClicks7d : s.ctaClicks30d} />
-          </div>
-
-          {/* New vs Returning */}
-          <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest">New vs Returning (30d)</h2>
-              <span className="text-gray-400 text-xs">{s.newVisitors30d + s.returningVisitors30d} total unique visitors</span>
+        {data && s && chart && (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <Stat label="Visitors" value={week ? pick(s.unique7d, s.homeUnique7d, s.loadoutsUnique7d) : pick(s.unique30d, s.homeUnique30d, s.loadoutsUnique30d)}
+                note={`${pick(s.uniqueAllTime, s.uniqueHomeAllTime, s.uniqueLoadoutsAllTime).toLocaleString()} all time`} />
+              <Stat label="Page views" value={week ? pick(s.views7d, s.homeViews7d, s.loadoutsViews7d) : pick(s.views30d, s.homeViews30d, s.loadoutsViews30d)} />
+              <Stat label="Time on page" value={pick(s.avgDurationAll, s.avgDurationHome, s.avgDurationLoadouts) ? fmtDuration(pick(s.avgDurationAll, s.avgDurationHome, s.avgDurationLoadouts)) : '0s'} note="Average, last 30 days" />
+              <Stat label="Button clicks" value={week ? s.ctaClicks7d : s.ctaClicks30d} note="All pages" />
             </div>
-            <div className="flex items-center gap-4">
-              <div className="flex-1">
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-gray-600">🆕 New</span>
-                  <span className="text-gray-900 font-bold">{s.newVisitors30d.toLocaleString()} ({newPct}%)</span>
-                </div>
-                <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                  <div className="h-full rounded-full" style={{ width: `${newPct}%`, background: 'linear-gradient(90deg,#7c3aed,#4f46e5)' }} />
-                </div>
-              </div>
-              <div className="flex-1">
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-gray-600">🔁 Returning</span>
-                  <span className="text-gray-900 font-bold">{s.returningVisitors30d.toLocaleString()} ({100 - newPct}%)</span>
-                </div>
-                <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                  <div className="h-full rounded-full" style={{ width: `${100 - newPct}%`, background: '#E4E4E7', border: '1px solid #7c3aed' }} />
-                </div>
-              </div>
-            </div>
-          </div>
 
-          {/* Chart */}
-          <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest">
-                {page === 'all' ? 'All pages' : page === 'home' ? 'diez.gg' : '/loadouts'} — last 30 days
-              </h2>
-              <div className="flex gap-1.5">
-                <Pill active={metric === 'uniques'} onClick={() => setMetric('uniques')}>Unique</Pill>
-                <Pill active={metric === 'views'}   onClick={() => setMetric('views')}>Views</Pill>
+            <section className="panel p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <h2 className="font-bold">Day by day</h2>
+                <Segmented label="Count" value={metric} onChange={setMetric} options={[{ value: 'uniques', label: 'Visitors' }, { value: 'views', label: 'Page views' }]} />
               </div>
-            </div>
-            <BarChart data={chartData} color="#7c3aed" />
-          </div>
+              <DailyChart data={chart} unit={metric === 'uniques' ? 'daily visitors' : 'page views'} />
+            </section>
 
-          {/* Referrers + Countries */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Top Referrers (30d)</h2>
-              <div className="space-y-3">
-                {data.topReferrers.length === 0
-                  ? <p className="text-gray-300 text-sm">No data yet</p>
-                  : data.topReferrers.map(({ referrer, count }) => (
-                    <div key={referrer}>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-gray-600 truncate">{referrer}</span>
-                        <span className="text-gray-900 font-mono ml-2">{count}</span>
-                      </div>
-                      <div className="h-1 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#7c3aed] rounded-full" style={{ width: `${(count / data.topReferrers[0].count) * 100}%` }} />
-                      </div>
-                    </div>
-                  ))
-                }
+            <p className="text-sm text-dim pt-2">The figures below cover all pages over the last 30 days.</p>
+            <div className="grid md:grid-cols-2 gap-5">
+              <Ranked title="Where they come from" empty="No visits yet" rows={data.topReferrers.map(r => ({ label: r.referrer, value: r.count }))} />
+              <Ranked title="Countries" empty="No visits yet" rows={data.topCountries.map(c => ({ label: country(c.country), value: c.count }))} />
+              <Ranked title="Buttons clicked" empty="No clicks yet" rows={Object.entries(data.ctaCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ label: CTA[k] ?? k, value: v }))} />
+              <div className="space-y-5">
+                <Ranked title="Devices" empty="No visits yet" rows={devices.map(([k, v]) => ({ label: k[0].toUpperCase() + k.slice(1), value: v, note: percent(v, allDevices) }))} />
+                <Ranked title="New or returning" empty="No visits yet" rows={known ? [{ label: 'New', value: s.newVisitors30d, note: percent(s.newVisitors30d, known) }, { label: 'Returning', value: s.returningVisitors30d, note: percent(s.returningVisitors30d, known) }] : []} />
               </div>
             </div>
 
-            <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Top Countries (30d)</h2>
-              <div className="space-y-3">
-                {data.topCountries.length === 0
-                  ? <p className="text-gray-300 text-sm">No data yet</p>
-                  : data.topCountries.map(({ country, count }) => (
-                    <div key={country}>
-                      <div className="flex items-center justify-between text-xs mb-1">
-                        <span className="text-gray-600">{flag(country)} {country}</span>
-                        <span className="text-gray-900 font-mono">{count}</span>
-                      </div>
-                      <div className="h-1 bg-gray-200 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#7c3aed] rounded-full" style={{ width: `${(count / data.topCountries[0].count) * 100}%` }} />
-                      </div>
-                    </div>
-                  ))
-                }
-              </div>
-            </div>
-          </div>
-
-          {/* Devices + CTA */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Devices (30d)</h2>
-              <div className="space-y-3">
-                {Object.entries(data.deviceCounts).length === 0
-                  ? <p className="text-gray-300 text-sm">No data yet</p>
-                  : (() => {
-                    const total = Object.values(data.deviceCounts).reduce((a, b) => a + b, 0);
-                    const icons: Record<string, string> = { mobile: '📱', tablet: '📟', desktop: '🖥️' };
-                    return Object.entries(data.deviceCounts).sort((a,b)=>b[1]-a[1]).map(([device, count]) => (
-                      <div key={device}>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-gray-600">{icons[device] ?? '💻'} {device}</span>
-                          <span className="text-gray-900">{Math.round(count/total*100)}% <span className="text-gray-400">({count})</span></span>
-                        </div>
-                        <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                          <div className="h-full rounded-full" style={{ width: `${count/total*100}%`, background: 'linear-gradient(90deg,#7c3aed,#4f46e5)' }} />
-                        </div>
-                      </div>
-                    ));
-                  })()
-                }
-              </div>
-            </div>
-
-            <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-              <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1">CTA Clicks (30d)</h2>
-              <p className="text-[10px] text-gray-400 mb-4">Total clicks — not unique</p>
-              <div className="space-y-3">
-                {Object.entries(data.ctaCounts).length === 0
-                  ? <p className="text-gray-300 text-sm">No clicks yet</p>
-                  : (() => {
-                    const max = Math.max(...Object.values(data.ctaCounts));
-                    const labels: Record<string, string> = { 'temu': '🛍️ £0 Temu Haul', 'thunderpick': '⚡ Thunderpick Loadouts', 'lets-talk': '📩 Let\'s Talk', 'loadouts': '📝 All My Loadouts' };
-                    return Object.entries(data.ctaCounts).sort((a,b)=>b[1]-a[1]).map(([name, count]) => (
-                      <div key={name}>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-gray-600">{labels[name] ?? name}</span>
-                          <span className="text-gray-900 font-mono">{count}</span>
-                        </div>
-                        <div className="h-1 bg-gray-200 rounded-full overflow-hidden">
-                          <div className="h-full bg-[#7c3aed] rounded-full" style={{ width: `${(count/max)*100}%` }} />
-                        </div>
-                      </div>
-                    ));
-                  })()
-                }
-              </div>
-            </div>
-          </div>
-
-          {/* Recent visitors */}
-          <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5">
-            <h2 className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-4">Recent Visitors</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-gray-300 uppercase tracking-wider border-b border-gray-200">
-                    <th className="text-left pb-2 pr-4">Time</th>
-                    <th className="text-left pb-2 pr-3">Type</th>
-                    <th className="text-left pb-2 pr-3">Page</th>
-                    <th className="text-left pb-2 pr-3">Country</th>
-                    <th className="text-left pb-2 pr-3">Device</th>
-                    <th className="text-left pb-2">Referrer</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200/40">
-                  {data.recentVisitors.length === 0
-                    ? <tr><td colSpan={6} className="py-4 text-gray-300">No visitors yet</td></tr>
-                    : data.recentVisitors.map((v, i) => (
-                      <tr key={i} className="text-gray-500">
-                        <td className="py-2 pr-4 whitespace-nowrap text-gray-400">
-                          {new Date(v.timestamp).toLocaleString('en-GB', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' })}
-                        </td>
-                        <td className="py-2 pr-3">
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${v.isNew ? 'bg-[#7c3aed]/20 text-[#4f46e5]' : 'bg-gray-200 text-gray-500'}`}>
-                            {v.isNew ? 'NEW' : 'RET'}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3"><span className="bg-gray-200 px-1.5 py-0.5 rounded text-gray-600">{v.path || '/'}</span></td>
-                        <td className="py-2 pr-3">{flag(v.country)} {v.country}</td>
-                        <td className="py-2 pr-3 capitalize">{v.device}</td>
-                        <td className="py-2 truncate max-w-[140px] text-gray-400">{v.referrer || 'Direct'}</td>
+            <section className="panel p-5">
+              <h2 className="font-bold mb-3">Latest visitors</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-sm">
+                  <thead><tr className="text-left text-dim border-b border-line">{['Time', 'Visitor', 'Page', 'Country', 'Device', 'Came from'].map(t => <th key={t} className="font-semibold pb-2.5 pr-4">{t}</th>)}</tr></thead>
+                  <tbody>
+                    {!data.recentVisitors.length && <tr><td colSpan={6} className="py-5 text-dim">No visitors yet</td></tr>}
+                    {data.recentVisitors.map((v, i) => (
+                      <tr key={i} className="border-b border-line last:border-0">
+                        <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">{new Date(v.timestamp).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                        <td className="pr-4"><span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${v.isNew ? 'bg-violet-100 text-violet-800' : 'bg-soft text-dim'}`}>{v.isNew ? 'New' : 'Returning'}</span></td>
+                        <td className="pr-4">{v.path || '/'}</td>
+                        <td className="pr-4 whitespace-nowrap">{country(v.country)}</td>
+                        <td className="pr-4 capitalize">{v.device}</td>
+                        <td className="truncate max-w-[180px] text-dim">{v.referrer || 'Direct'}</td>
                       </tr>
-                    ))
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+      </div>
+    </>
   );
 }

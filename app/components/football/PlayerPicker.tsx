@@ -117,7 +117,7 @@ function CustomUpload({ onAdd }: CustomUploadProps) {
       <input ref={inputRef} type="file" accept="image/*" className="hidden"
         onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
       <button onClick={() => inputRef.current?.click()}
-        className="flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-gray-300 text-xs text-gray-400 hover:border-violet-400 hover:text-violet-600 transition-all w-full">
+        className="flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-gray-300 text-xs text-dim hover:border-violet-400 hover:text-accent transition-all w-full">
         <span className="text-lg">📸</span>
         <span>Upload custom player photo</span>
       </button>
@@ -130,17 +130,17 @@ function CustomUpload({ onAdd }: CustomUploadProps) {
       <div className="flex-1 flex flex-col gap-1">
         <input type="text" value={name} onChange={e => setName(e.target.value)}
           placeholder="Player name" autoFocus
-          className="text-xs border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+          className="text-xs border border-line rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-violet-400" />
         <select value={position} onChange={e => setPosition(e.target.value)}
-          className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:outline-none">
+          className="text-xs border border-line rounded-lg px-2 py-1 bg-white focus:outline-none">
           {['GK','CB','LB','RB','CDM','CM','CAM','LM','RM','LW','RW','ST','CF'].map(p => <option key={p}>{p}</option>)}
         </select>
       </div>
       <div className="flex flex-col gap-1">
         <button onClick={handleSave} disabled={!name.trim()}
-          className="text-[10px] px-2 py-1 rounded-lg bg-violet-600 text-white font-bold disabled:opacity-40">Save</button>
+          className="text-xs px-2 py-1 rounded-lg bg-accent text-white font-bold disabled:opacity-40">Save</button>
         <button onClick={() => { setStep('idle'); setPreview(null); }}
-          className="text-[10px] px-2 py-1 rounded-lg bg-gray-100 text-gray-500">Cancel</button>
+          className="text-xs px-2 py-1 rounded-lg bg-soft text-dim">Cancel</button>
       </div>
     </div>
   );
@@ -198,33 +198,33 @@ export function PlayerPicker({ slotId, team, currentPlayerId, onSelect, onClose 
       <div className="bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden" style={{ width: 660, maxHeight: '82vh' }} onClick={e => e.stopPropagation()}>
 
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between shrink-0">
+        <div className="px-5 py-3.5 border-b border-line flex items-center justify-between shrink-0">
           <div>
-            <h2 className="font-black text-sm text-gray-900 uppercase tracking-widest">
-              {team === 'home' ? '🏠' : '✈'} Assign player — <span className="text-violet-600">{slotId}</span>
+            <h2 className="font-black text-sm text-ink">
+              {team === 'home' ? '🏠' : '✈'} Assign player — <span className="text-accent">{slotId}</span>
             </h2>
-            <p className="text-[10px] text-gray-400 mt-0.5">{filtered.length} players · click to assign</p>
+            <p className="text-xs text-dim mt-0.5">{filtered.length} players · click to assign</p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 text-lg flex items-center justify-center transition-all">×</button>
+          <button onClick={onClose} className="w-8 h-8 rounded-full bg-soft hover:bg-gray-200 text-dim text-lg flex items-center justify-center transition-all">×</button>
         </div>
 
         {/* Search + filters */}
-        <div className="px-4 py-3 border-b border-gray-100 space-y-2 shrink-0">
+        <div className="px-4 py-3 border-b border-line space-y-2 shrink-0">
           <input ref={searchRef} type="text" value={search} onChange={e => setSearch(e.target.value)}
             placeholder="Search player name…"
-            className="w-full text-sm border border-gray-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder-gray-300" />
+            className="w-full text-sm border border-line rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-violet-400 placeholder:text-[#746e87]" />
 
           {/* Club chips */}
           <div className="flex flex-wrap gap-1">
             {customPlayers.length > 0 && (
               <button onClick={() => setClubFilter(clubFilter === 'custom' ? null : 'custom')}
-                className={`text-[9px] px-2 py-0.5 rounded-full border font-semibold transition-all ${clubFilter === 'custom' ? 'bg-violet-600 text-white border-violet-600' : 'border-gray-200 text-gray-500 hover:border-gray-400'}`}>
+                className={`text-xs px-2 py-0.5 rounded-full border font-semibold transition-all ${clubFilter === 'custom' ? 'bg-accent text-white border-violet-600' : 'border-line text-dim hover:border-gray-400'}`}>
                 My Players
               </button>
             )}
             {Object.entries(CLUB_LABELS).map(([key, label]) => (
               <button key={key} onClick={() => setClubFilter(clubFilter === key ? null : key)}
-                className={`text-[9px] px-2 py-0.5 rounded-full border font-semibold transition-all ${clubFilter === key ? 'text-white border-transparent' : 'border-gray-200 text-gray-500 hover:border-gray-400'}`}
+                className={`text-xs px-2 py-0.5 rounded-full border font-semibold transition-all ${clubFilter === key ? 'text-white border-transparent' : 'border-line text-dim hover:border-gray-400'}`}
                 style={clubFilter === key ? { background: CLUB_COLORS[key] ?? '#555', borderColor: CLUB_COLORS[key] } : {}}>
                 {label}
               </button>
@@ -235,7 +235,7 @@ export function PlayerPicker({ slotId, team, currentPlayerId, onSelect, onClose 
           <div className="flex gap-1.5 items-center">
             {POS_GROUPS.map(pos => (
               <button key={pos} onClick={() => setPosFilter(posFilter === pos ? null : pos)}
-                className={`text-xs px-3 py-0.5 rounded-lg font-bold transition-all ${posFilter === pos ? 'bg-violet-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                className={`text-xs px-3 py-0.5 rounded-lg font-bold transition-all ${posFilter === pos ? 'bg-accent text-white' : 'bg-soft text-dim hover:bg-gray-200'}`}>
                 {pos}
               </button>
             ))}
@@ -249,26 +249,26 @@ export function PlayerPicker({ slotId, team, currentPlayerId, onSelect, onClose 
         </div>
 
         {/* Custom upload */}
-        <div className="px-4 py-2 border-b border-gray-100 shrink-0">
+        <div className="px-4 py-2 border-b border-line shrink-0">
           <CustomUpload onAdd={handleAddCustom} />
         </div>
 
         {/* Player grid */}
         <div className="overflow-y-auto flex-1 p-4">
           {filtered.length === 0 && (
-            <p className="text-center text-gray-300 py-8 text-sm">No players match.</p>
+            <p className="text-center text-dim py-8 text-sm">No players match.</p>
           )}
           <div className="grid grid-cols-3 gap-2">
             {filtered.map(player => {
               const isActive = player.id === currentPlayerId;
               return (
                 <button key={player.id} onClick={() => { onSelect(player.id); onClose(); }}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all hover:border-violet-400 hover:bg-violet-50 active:scale-95 ${isActive ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-300' : 'border-gray-100 bg-gray-50'}`}>
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all hover:border-violet-400 hover:bg-violet-50 active:scale-95 ${isActive ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-300' : 'border-line bg-soft'}`}>
                   <PlayerAvatar player={player} size={42} />
                   <div className="min-w-0">
-                    <div className="text-[11px] font-black text-gray-900 truncate leading-tight">{player.name}</div>
-                    <div className="text-[9px] text-gray-400 truncate">{player.isCustom ? 'My player' : (CLUB_LABELS[player.club] ?? player.club)}</div>
-                    <span className="inline-block mt-0.5 text-[8px] font-black bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded">{player.position}</span>
+                    <div className="text-[13px] font-black text-ink truncate leading-tight">{player.name}</div>
+                    <div className="text-xs text-dim truncate">{player.isCustom ? 'My player' : (CLUB_LABELS[player.club] ?? player.club)}</div>
+                    <span className="inline-block mt-0.5 text-xs font-black bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded">{player.position}</span>
                   </div>
                 </button>
               );

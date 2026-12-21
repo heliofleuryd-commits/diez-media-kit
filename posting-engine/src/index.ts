@@ -1,6 +1,6 @@
 import { Run, isDry, type Env } from './env.ts';
 import { safeEqual, sign } from './crypto.ts';
-import { connectUrl, download, DriveError, finishConnect, folderName, rootPath } from './drive.ts';
+import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath } from './drive.ts';
 import { MetaError, verifyAccounts } from './meta.ts';
 import { publishLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
@@ -72,6 +72,13 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
       if (res.headers.get('Content-Type') !== 'image/jpeg') return json({ error: 'Not a JPEG' }, 400);
       return new Response(res.body, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
     }
+    case 'GET preview': {
+      const res = await preview(run, url.searchParams.get('id') ?? '');
+      if (!res) return json({ error: 'No preview yet' }, 404);
+      return new Response(res.body, { headers: { 'Content-Type': res.headers.get('Content-Type')!, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
+    }
+    // Same check as check-meta, but never restarts a stopped queue
+    case 'GET meta': return json(await verifyAccounts(run));
     case 'POST check': return json(await checkById(run, (await req.json<{ fileId: string }>()).fileId));
     case 'POST schedule': return json(await schedule(run, await req.json<ScheduleInput>()));
     case 'POST cancel': await cancelPost(run, (await req.json<{ id: string }>()).id); return json({ ok: true });

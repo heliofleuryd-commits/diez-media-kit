@@ -147,6 +147,16 @@ export async function readCaption(run: Run, f: DriveFile): Promise<string> {
   return (await res.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
 }
 
+/** Google's own small picture of a video. null: none made yet. */
+export async function preview(run: Run, id: string): Promise<Response | null> {
+  const { thumbnailLink } = await (await get(run, `files/${assertId(id)}?fields=thumbnailLink&supportsAllDrives=true`)).json<{ thumbnailLink?: string }>();
+  if (!thumbnailLink) return null;
+  const host = new URL(thumbnailLink).hostname; // The token only ever goes to Google
+  if (!/(^|\.)(googleusercontent|google)\.com$/.test(host) && host !== new URL(api(run.env)).hostname) return null;
+  const res = await run.fetch(thumbnailLink.replace(/=s\d+$/, '=s480'), { headers: { Authorization: `Bearer ${await accessToken(run)}` } });
+  return res.ok && res.headers.get('Content-Type')?.startsWith('image/') ? res : null;
+}
+
 export const download = (run: Run, id: string) => get(run, `files/${assertId(id)}?alt=media&supportsAllDrives=true`);
 
 /** Streams one slice of a file; the body is never held in memory. */

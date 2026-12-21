@@ -44,6 +44,8 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
   };
   return {
     url, call, log: () => log,
+    /** The raw answer, for pictures. */
+    fetch: (path: string) => fetch(`${url}/upload/api/${path}`, { headers: { cookie } }),
     /** Runs the cron as if it were this moment. */
     async tick(at: number) {
       fakes.now = at;

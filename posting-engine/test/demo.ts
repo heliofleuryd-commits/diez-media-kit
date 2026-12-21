@@ -16,6 +16,16 @@ function add(name: string, n: number, seconds: number, caption = true) {
 add('MONEY GLITCH', 12, 73);
 add('GWAGON', 12, 107);
 add('NO CAPTION YET', 3, 60, false);
+const loose = f.files.find(x => x.id === root)!.parent;
+function exportsOf(name: string, n: number, hoursAgo: number, kit: boolean) {
+  for (let i = 1; i <= n; i++) f.add(loose, `${name} ${i}.mp4`, mp4({ seconds: 80 + i, seed: i + name.length * 9 })).created = Date.now() - hoursAgo * 3_600_000 + i * 60_000;
+  if (!kit) return;
+  f.add(loose, `${name}.jpg`, jpg, 'image/jpeg');
+  f.add(loose, `${name}.txt`, `Secret ${name} Powers Nobody Uses in GTA 6! 🤯\n\nHere is how to use it in GTA 6, quick and easy. 👀\n\n#GTA6 #GTAVI #ViceCity`, 'text/plain');
+}
+exportsOf('FOCUS MODE', 12, 5, true);
+exportsOf('BP ROLLS', 12, 20, false);
+exportsOf('3 CARS', 10, 400, false);
 const w = await startWorker(f, {}, 8787);
 console.log(`Ready: ${w.url}/upload  password: ${PASSWORD}`);
 setInterval(() => w.tick(Date.now()).catch(e => console.error(e.message)), 20_000);

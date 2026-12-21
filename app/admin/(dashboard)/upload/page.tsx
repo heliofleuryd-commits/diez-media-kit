@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { upload } from '@vercel/blob/client';
+import { PageHeader } from '@/app/components/ui';
+import { Icon } from '@/app/components/ui/icons';
 import { formatLondon, parseLondon, toLondonInput } from '@/lib/time';
 
 // ─── Types (mirror lib/batches) ─────────────────────────────────────────────
@@ -39,11 +41,11 @@ const rowFromItem = (i: ServerItem): Row => ({
 });
 
 const STATUS_STYLE: Record<ItemStatus, string> = {
-  draft: 'bg-gray-100 text-gray-600',
+  draft: 'bg-soft text-dim',
   scheduled: 'bg-amber-100 text-amber-700',
   published: 'bg-green-100 text-green-700',
   failed: 'bg-red-100 text-red-700',
-  cancelled: 'bg-gray-100 text-gray-500',
+  cancelled: 'bg-soft text-dim',
 };
 
 export default function UploadPage() {
@@ -236,20 +238,15 @@ export default function UploadPage() {
     return (d: string) => [d.trim(), t].filter(Boolean).join('\n\n');
   }, [tags]);
 
-  const input = 'w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 disabled:bg-gray-50 disabled:text-gray-500';
+  const input = 'field disabled:bg-soft disabled:text-dim';
 
   return (
-    <div className="max-w-4xl mx-auto pb-24">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-black text-gray-900">Post Reels to Instagram</h1>
-          <p className="text-sm text-gray-500 mt-1">Drop your videos, add a caption to each, pick when the first one goes live. Times are UK time.</p>
-        </div>
-        {(batchId || rows.length > 0) && (
-          <button onClick={reset} className="shrink-0 text-xs font-semibold text-gray-500 hover:text-gray-900 border border-gray-200 rounded-lg px-3 py-2">New batch</button>
-        )}
-      </div>
-
+    <>
+      <PageHeader title="Old uploader" sub="Posts videos from this computer. Posting Studio replaces it.">
+        <a href="/upload" className="btn-ghost">Open Posting Studio</a>
+        {(batchId || rows.length > 0) && <button onClick={reset} className="btn-ghost">New batch</button>}
+      </PageHeader>
+    <div className="max-w-4xl mx-auto px-5 sm:px-7 pt-6 pb-24">
       {msg && (
         <div className={`mb-4 rounded-lg px-4 py-3 text-sm ${msg.kind === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</div>
       )}
@@ -260,10 +257,12 @@ export default function UploadPage() {
         onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); if (!locked) addFiles(e.dataTransfer.files); }}
         onClick={() => !locked && fileInput.current?.click()}
-        className={`rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors ${locked ? 'opacity-50 cursor-not-allowed border-gray-200' : 'cursor-pointer'} ${drag ? 'border-cyan-400 bg-cyan-50' : 'border-gray-300 bg-white hover:border-gray-400'}`}
+        role="button" tabIndex={locked ? -1 : 0} onKeyDown={e => { if (!locked && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fileInput.current?.click(); } }}
+        className={`rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors ${locked ? 'opacity-50 cursor-not-allowed border-line' : 'cursor-pointer'} ${drag ? 'border-accent bg-soft' : 'border-line bg-white hover:border-line'}`}
       >
-        <p className="font-semibold text-gray-800">Drag & drop videos here</p>
-        <p className="text-xs text-gray-500 mt-1">or tap to choose · MP4/MOV · max 300 MB each · 9:16</p>
+        <Icon name="post" size={34} className="mx-auto mb-3 text-accent" />
+        <p className="font-bold text-lg">Drop videos here, or click to choose</p>
+        <p className="text-xs text-dim mt-1">Vertical MP4 or MOV, up to 300 MB each</p>
         <input ref={fileInput} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden
           onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
       </div>
@@ -271,14 +270,14 @@ export default function UploadPage() {
       {rows.length > 0 && (
         <>
           {/* Tags */}
-          <section className="mt-6 rounded-2xl bg-white border border-gray-200 p-5">
+          <section className="mt-6 panel p-5">
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <h2 className="text-sm font-bold text-gray-900 mr-auto">Tags added to every caption</h2>
-              <select value={presetId} onChange={e => pickPreset(e.target.value)} disabled={locked} className="rounded-lg border border-gray-200 px-3 py-2 text-sm bg-white">
+              <h2 className="text-sm font-bold text-ink mr-auto">Tags added to every caption</h2>
+              <select value={presetId} onChange={e => pickPreset(e.target.value)} disabled={locked} className="rounded-lg border border-line px-3 py-2 text-sm bg-white">
                 <option value="">No tag set</option>
                 {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
-              <button onClick={savePreset} disabled={!tags.trim()} className="text-xs font-semibold border border-gray-200 rounded-lg px-3 py-2 hover:bg-gray-50 disabled:opacity-40">Save as tag set</button>
+              <button onClick={savePreset} disabled={!tags.trim()} className="text-xs font-semibold border border-line rounded-lg px-3 py-2 hover:bg-soft disabled:opacity-40">Save as tag set</button>
               {presetId && <button onClick={deletePreset} className="text-xs font-semibold text-red-600 border border-red-100 rounded-lg px-3 py-2 hover:bg-red-50">Delete</button>}
             </div>
             <textarea value={tags} onChange={e => setTags(e.target.value)} disabled={locked} rows={3} placeholder="#gta6 #gta6money #gtaonline #fyp" className={input} />
@@ -287,25 +286,25 @@ export default function UploadPage() {
           {/* Videos */}
           <section className="mt-4 space-y-3">
             {rows.map((r, i) => (
-              <div key={r.key} className="rounded-2xl bg-white border border-gray-200 p-4">
+              <div key={r.key} className="panel p-4">
                 <div className="flex items-center gap-3 mb-2">
-                  <span className="shrink-0 w-7 h-7 rounded-full bg-gray-900 text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                  <span className="shrink-0 w-7 h-7 rounded-full bg-accent text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{r.fileName}</p>
-                    <p className="text-xs text-gray-500">
+                    <p className="text-sm font-semibold text-ink truncate">{r.fileName}</p>
+                    <p className="text-xs text-dim">
                       {mb(r.size)}
                       {r.scheduledAt && <> · {formatLondon(r.scheduledAt)}</>}
                       {r.upload === 'error' && <span className="text-red-600"> · {r.uploadError}</span>}
                     </p>
                   </div>
-                  <span className={`text-[10px] font-bold uppercase tracking-wide rounded-full px-2.5 py-1 ${STATUS_STYLE[r.status]}`}>{r.status}</span>
+                  <span className={`text-xs font-bold rounded-full px-2.5 py-1 ${STATUS_STYLE[r.status]}`}>{r.status}</span>
                   {!locked && (
-                    <button onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="text-gray-400 hover:text-red-600 text-lg leading-none px-1" aria-label="Remove">×</button>
+                    <button onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="text-dim hover:text-red-600 text-lg leading-none px-1" aria-label="Remove">×</button>
                   )}
                 </div>
 
                 {r.upload === 'uploading' && (
-                  <div className="h-1.5 rounded-full bg-gray-100 overflow-hidden mb-2"><div className="h-full bg-cyan-400 transition-all" style={{ width: `${r.progress}%` }} /></div>
+                  <div className="h-1.5 rounded-full bg-soft overflow-hidden mb-2"><div className="h-full bg-accent transition-all" style={{ width: `${r.progress}%` }} /></div>
                 )}
 
                 <textarea
@@ -318,14 +317,14 @@ export default function UploadPage() {
                 />
                 <div className="flex flex-wrap items-center gap-3 mt-2">
                   <select value={r.mode} onChange={e => patchRow(r.key, { mode: e.target.value as Mode })} disabled={locked}
-                    className="rounded-lg border border-gray-200 px-2 py-1 text-xs bg-white">
+                    className="rounded-lg border border-line px-2 py-1 text-xs bg-white">
                     <option value="feed">Main feed</option>
                     <option value="trial">Trial Reel</option>
                   </select>
-                  {r.permalink && <a href={r.permalink} target="_blank" rel="noreferrer" className="text-xs font-semibold text-cyan-600 hover:underline">View on Instagram ↗</a>}
+                  {r.permalink && <a href={r.permalink} target="_blank" rel="noreferrer" className="text-xs font-semibold text-accent hover:underline">View on Instagram</a>}
                   {r.error && <span className="text-xs text-red-600">{r.error}</span>}
                   {r.description && tags && r.status === 'draft' && (
-                    <details className="text-xs text-gray-500"><summary className="cursor-pointer">Full caption</summary><pre className="whitespace-pre-wrap font-sans mt-1">{preview(r.description)}</pre></details>
+                    <details className="text-xs text-dim"><summary className="cursor-pointer">Full caption</summary><pre className="whitespace-pre-wrap font-sans mt-1">{preview(r.description)}</pre></details>
                   )}
                 </div>
               </div>
@@ -333,16 +332,16 @@ export default function UploadPage() {
           </section>
 
           {/* Schedule */}
-          <section className="mt-4 rounded-2xl bg-white border border-gray-200 p-5">
-            <h2 className="text-sm font-bold text-gray-900 mb-3">When to post</h2>
+          <section className="mt-4 panel p-5">
+            <h2 className="text-sm font-bold text-ink mb-3">When to post</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <label className="text-xs font-semibold text-gray-600">First video (UK time)
+              <label className="text-xs font-semibold text-dim">First video (UK time)
                 <input type="datetime-local" value={startAt} onChange={e => setStartAt(e.target.value)} disabled={locked} className={`${input} mt-1`} />
               </label>
-              <label className="text-xs font-semibold text-gray-600">Gap between videos (minutes)
+              <label className="text-xs font-semibold text-dim">Gap between videos (minutes)
                 <input type="number" min={0} max={1440} value={gap} onChange={e => setGap(Math.max(0, Number(e.target.value) || 0))} disabled={locked} className={`${input} mt-1`} />
               </label>
-              <div className="text-xs font-semibold text-gray-600">Video 1 / the rest
+              <div className="text-xs font-semibold text-dim">Video 1 / the rest
                 <div className="flex gap-2 mt-1">
                   <select value={firstMode} onChange={e => { const m = e.target.value as Mode; setFirstMode(m); setRows(p => p.map((r, i) => i === 0 && !locked ? { ...r, mode: m } : r)); }} disabled={locked} className={input}><option value="feed">Main feed</option><option value="trial">Trial</option></select>
                   <select value={restMode} onChange={e => { const m = e.target.value as Mode; setRestMode(m); setRows(p => p.map((r, i) => i > 0 && !locked ? { ...r, mode: m } : r)); }} disabled={locked} className={input}><option value="trial">Trial</option><option value="feed">Main feed</option></select>
@@ -350,7 +349,7 @@ export default function UploadPage() {
               </div>
             </div>
             {rows.length > 1 && !locked && (
-              <p className="text-xs text-gray-500 mt-3">
+              <p className="text-xs text-dim mt-3">
                 {(() => { try { return `Video 1 at ${formatLondon(parseLondon(startAt))} · video ${rows.length} at ${formatLondon(parseLondon(startAt) + gap * (rows.length - 1) * 60_000)}`; } catch { return ''; } })()}
               </p>
             )}
@@ -359,17 +358,17 @@ export default function UploadPage() {
               {!anyScheduled && (
                 <>
                   <button onClick={onSchedule} disabled={busy || uploading || hasErrors || locked}
-                    className="rounded-lg bg-gray-900 text-white text-sm font-bold px-5 py-2.5 disabled:opacity-40">
+                    className="rounded-lg bg-accent text-white text-sm font-bold px-5 py-2.5 disabled:opacity-40">
                     {busy ? 'Working…' : `Schedule ${rows.length} video${rows.length === 1 ? '' : 's'}`}
                   </button>
                   <button onClick={onSaveDraft} disabled={busy || uploading || hasErrors || locked}
-                    className="rounded-lg border border-gray-300 text-sm font-semibold px-5 py-2.5 disabled:opacity-40">Save as draft</button>
+                    className="rounded-lg border border-line text-sm font-semibold px-5 py-2.5 disabled:opacity-40">Save as draft</button>
                 </>
               )}
               {anyScheduled && (
                 <button onClick={onCancel} disabled={busy} className="rounded-lg border border-red-200 text-red-600 text-sm font-bold px-5 py-2.5 hover:bg-red-50 disabled:opacity-40">Cancel schedule</button>
               )}
-              {uploading && <span className="text-xs text-gray-500 self-center">Uploading… keep this tab open</span>}
+              {uploading && <span className="text-xs text-dim self-center">Uploading… keep this tab open</span>}
             </div>
           </section>
         </>
@@ -378,17 +377,17 @@ export default function UploadPage() {
       {/* Recent batches */}
       {batches.length > 0 && (
         <section className="mt-10">
-          <h2 className="text-sm font-bold text-gray-900 mb-3">Recent batches</h2>
+          <h2 className="text-sm font-bold text-ink mb-3">Recent batches</h2>
           <div className="space-y-2">
             {batches.map(b => {
               const counts = b.items.reduce<Record<string, number>>((m, i) => ({ ...m, [i.status]: (m[i.status] || 0) + 1 }), {});
               return (
-                <div key={b.id} className={`flex items-center gap-3 rounded-xl border px-4 py-3 bg-white ${b.id === batchId ? 'border-cyan-400' : 'border-gray-200'}`}>
+                <div key={b.id} className={`flex items-center gap-3 rounded-xl border px-4 py-3 bg-white ${b.id === batchId ? 'border-accent' : 'border-line'}`}>
                   <button onClick={() => applyBatch(b)} className="min-w-0 flex-1 text-left">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{b.name}</p>
-                    <p className="text-xs text-gray-500">{b.items.length} videos · {Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(' · ')}</p>
+                    <p className="text-sm font-semibold text-ink truncate">{b.name}</p>
+                    <p className="text-xs text-dim">{b.items.length} videos · {Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(' · ')}</p>
                   </button>
-                  <button onClick={() => onDeleteBatch(b.id)} className="text-xs text-gray-400 hover:text-red-600">Delete</button>
+                  <button onClick={() => onDeleteBatch(b.id)} className="text-xs text-dim hover:text-red-600">Delete</button>
                 </div>
               );
             })}
@@ -396,5 +395,6 @@ export default function UploadPage() {
         </section>
       )}
     </div>
+    </>
   );
 }
