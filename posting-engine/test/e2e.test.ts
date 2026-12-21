@@ -55,7 +55,6 @@ describe('posting engine', () => {
     const at = slot();
     const why = async (v: V) => { const r = await plan(v, at); assert.equal(r.status, 400); return r.data.problems.join(' '); };
     assert.match(await why(video('NOCAP', 1, {}, { thumb: true, caption: false })), /caption\.txt is missing/);
-    assert.match(await why(video('NOTHUMB', 2, {}, { thumb: false, caption: true })), /thumb\.jpg is missing/);
     assert.match(await why(video('PRORES', 1, { codec: 'apch' })), /codec/);
     const big = video('BIG', 1); big.files[0].size = 400e6;
     assert.match(await why(big), /300 MB/);
@@ -99,6 +98,38 @@ describe('posting engine', () => {
     await run(at2 - 30 * MIN, at2 + 70 * MIN);
     assert.equal(livePosts(v).length, 4);
     assert.equal(fbPosts(v).length, 1);
+  });
+
+  test('a thumbnail problem never blocks Instagram; Facebook needs one and gets no #Shorts', async () => {
+    const none = video('NOTHUMB', 1, {}, { thumb: false, caption: true }), changed = video('NEWTHUMB', 1), tags = video('TAGS', 1), at = slot();
+    const r = await plan(none, at);
+    assert.equal(r.status, 200);
+    assert.match(r.data.cover, /picks the cover/);
+    assert.match(r.data.facebook, /no usable thumbnail/);
+    f.files.find(x => x.parent === tags.id && x.name === 'caption.txt')!.data = new TextEncoder().encode('TAGS title\n\n#GTA6 #Shorts #ViceCity');
+    tags.caption = 'TAGS title\n\n#GTA6 #Shorts #ViceCity';
+    await plan(changed, at); await plan(tags, at);
+    f.files.find(x => x.parent === changed.id && x.name === 'thumb.jpg')!.data = new Uint8Array(6000).fill(8);
+    await run(at - 92 * MIN, at + 65 * MIN);
+    for (const v of [none, changed]) {
+      assert.equal(livePosts(v).length, 1);
+      assert.equal(f.containers.get(livePosts(v)[0].container)!.params.cover_url, undefined);
+      assert.match((await posts(v)).find((p: any) => p.platform === 'instagram').note, /No custom cover/);
+    }
+    assert.equal(await statuses(none), 'i:posted');
+    assert.equal(await statuses(changed), 'f:failed i:posted');
+    assert.equal(livePosts(tags).length, 1);
+    assert.equal(f.fbPosts.filter(p => p.description === 'TAGS title\n\n#GTA6 #ViceCity').length, 1);
+  });
+
+  test('peak times: free slots only', async () => {
+    const a = video('PEAKA', 2), b = video('PEAKB', 2), at = slot(); // noon UTC
+    assert.equal((await plan(a, at, { peak: true })).status, 200);
+    assert.equal((await plan(b, at, { peak: true })).status, 200);
+    const at2 = async (v: V) => (await posts(v)).filter((p: any) => p.platform === 'instagram').map((p: any) => toLondon(p.due_at).slice(11));
+    assert.deepEqual(await at2(a), ['15:00', '17:00']);
+    assert.deepEqual(await at2(b), ['19:00', '21:00']);
+    for (const v of [a, b]) await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
   });
 
   test('overlapping cron runs post once', async () => {

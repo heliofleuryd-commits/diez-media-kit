@@ -13,16 +13,8 @@ const NAV = [
         icon: <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path d="M3 12l4-4 4 4 4-6 4 6" strokeLinecap="round" strokeLinejoin="round"/><path d="M3 20h18" strokeLinecap="round"/></svg>,
       },
       {
-        label: 'Brand Outreach', href: '/admin/outreach',
-        icon: <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round"/></svg>,
-      },
-      {
-        label: 'Post Reels', href: '/upload',
+        label: 'Posting Studio', href: '/upload',
         icon: <span className="text-[12px]">📤</span>,
-      },
-      {
-        label: 'Video Downloader', href: '/football/downloader',
-        icon: <span className="text-[12px]">📥</span>,
       },
     ],
   },
@@ -47,6 +39,14 @@ const NAV = [
     section: 'Archive',
     defaultCollapsed: true,
     items: [
+      {
+        label: 'Brand Outreach', href: '/admin/outreach',
+        icon: <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeLinecap="round" strokeLinejoin="round"/></svg>,
+      },
+      {
+        label: 'Video Downloader', href: '/football/downloader',
+        icon: <span className="text-[12px]">📥</span>,
+      },
       { label: 'Tactics Board',   href: '/football/tactics',  icon: <span className="text-[12px]">⚽</span> },
     ],
   },

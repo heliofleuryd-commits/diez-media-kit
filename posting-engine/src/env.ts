@@ -36,6 +36,9 @@ export const CHECK_LEAD = 90 * MIN;
 /** A post that still isn't ready this long after its slot fails instead of going out late. */
 export const LATE_GRACE = 30 * MIN;
 
+/** A post without a usable thumbnail points at its own video as thumb. Instagram then picks a cover itself. */
+export const hasThumb = (p: WorkRow) => p.t_token !== p.v_token && p.t_status !== 'failed';
+
 /** Anything but an explicit "false" is a dry run. */
 export const isDry = (env: Env) => env.DRY_RUN !== 'false';
 

@@ -10,6 +10,21 @@ export function toLondon(ms: number): string {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
+/** The default posting times, UK. */
+export const PEAK_HOURS = [15, 17, 19, 21, 23];
+
+/** The next n peak times from `from` on, leaving out those already taken. */
+export function peakTimes(from: number, n: number, taken: number[] = []): number[] {
+  const busy = new Set(taken), out: number[] = [];
+  for (let day = Date.parse(`${toLondon(from).slice(0, 10)}T00:00Z`); out.length < n; day += 86_400_000) {
+    for (const h of PEAK_HOURS) {
+      const t = parseLondon(`${new Date(day).toISOString().slice(0, 10)}T${h}:00`);
+      if (t >= from && !busy.has(t) && out.length < n) out.push(t);
+    }
+  }
+  return out;
+}
+
 /** "2026-12-20T18:00" UK wall clock -> UTC ms. Throws on a time the spring clock change skips. */
 export function parseLondon(s: string): number {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) throw new Error('Pick a date and time.');

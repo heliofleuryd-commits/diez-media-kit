@@ -1,4 +1,4 @@
-import { HOUR, IG_LIMIT, type Run, type WorkRow } from '../env.ts';
+import { hasThumb, HOUR, IG_LIMIT, type Run, type WorkRow } from '../env.ts';
 import { graphGet, graphPost, MetaError, userToken } from '../meta.ts';
 import { mediaUrl, ownCount, type Platform } from './types.ts';
 
@@ -7,7 +7,7 @@ export function containerParams(run: Run, p: WorkRow): Record<string, string> {
   return {
     media_type: 'REELS',
     video_url: mediaUrl(run, p.v_token, 'mp4'),
-    cover_url: mediaUrl(run, p.t_token, 'jpg'),
+    ...(hasThumb(p) ? { cover_url: mediaUrl(run, p.t_token, 'jpg') } : {}),
     caption: p.caption,
     share_to_feed: 'true',
     ...(p.trial ? { trial_params: JSON.stringify({ graduation_strategy: 'MANUAL' }) } : {}),

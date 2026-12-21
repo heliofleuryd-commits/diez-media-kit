@@ -3,7 +3,7 @@ import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, t
 import { randomToken } from './crypto.ts';
 import type { VideoInfo } from './mp4.ts';
 import { checkCaption, checkFacebook, checkInstagram, checkThumb, parseVersion, peak24h, stem } from './rules.ts';
-import { parseLondon } from './time.ts';
+import { parseLondon, peakTimes } from './time.ts';
 
 /** A message for Diez, not a crash. */
 export class UserError extends Error {
@@ -72,7 +72,9 @@ export async function folderView(run: Run, id: string) {
 // ---- Scheduling ----
 export interface ScheduleInput {
   folderId: string; items: { fileId: string; trial?: boolean }[];
-  startAt: string; gapMinutes: number; autoShift?: boolean; confirm?: boolean;
+  startAt: string; gapMinutes?: number;
+  /** Use the default peak times from startAt on, instead of a fixed gap. */
+  peak?: boolean; autoShift?: boolean; confirm?: boolean;
 }
 
 export async function schedule(run: Run, input: ScheduleInput) {
@@ -83,7 +85,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   if (!items.length) throw new UserError('Tick at least one version.');
   if (items.length > 50) throw new UserError('At most 50 versions at once.');
   const gap = Number(input.gapMinutes);
-  if (!Number.isInteger(gap) || gap < 1 || gap > 1440) throw new UserError('The gap must be 1 to 1440 minutes.');
+  if (!input.peak && (!Number.isInteger(gap) || gap < 1 || gap > 1440)) throw new UserError('The gap must be 1 to 1440 minutes.');
   let start: number;
   try { start = parseLondon(String(input.startAt)); } catch (e) { throw new UserError((e as Error).message); }
   if (start < run.now + LEAD) throw new UserError('The first post must be at least 15 minutes from now, so the videos can be prepared.');
@@ -104,10 +106,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const noThumb: string[] = [];
   for (const v of picked) {
     const t = thumbFor(v.f, c.images, c.thumb);
-    if (t) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
+    if (t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
   }
-  if (noThumb.length) problems.push(`thumb.jpg is missing from this folder (needed for ${noThumb.length === 1 ? noThumb[0] : `${noThumb.length} versions`}).`);
-  for (const t of new Set(thumbs.values())) problems.push(...checkThumb({ size: Number(t.size ?? 0) }).errors);
 
   // One caption and one thumbnail per folder, so a second video in here would get the wrong ones
   if (new Set(picked.map(v => v.base)).size > 1) problems.push('The ticked files look like versions of different videos. Put each video in its own folder.');
@@ -134,20 +134,20 @@ export async function schedule(run: Run, input: ScheduleInput) {
     const thumb = thumbFor(one.f, c.images, c.thumb);
     if (taken) fbNote = 'already posted or queued there';
     else if (check.facebook.length || !check.info) fbNote = check.facebook.join('; ') || check.errors.join(' ');
-    else if (!thumb) fbNote = 'no thumbnail for v1';
+    else if (!thumb || checkThumb({ size: Number(thumb.size ?? 0) }).errors.length) fbNote = 'v1 has no usable thumbnail';
     else { fb = one; thumbs.set(one.f.id, thumb); }
   }
 
   // ---- 24-hour limits ----
-  const times = picked.map((_, i) => start + i * gap * MIN);
   const busy = await run.all<{ platform: string; t: number }>(
     `SELECT platform, COALESCE(published_at, due_at) AS t FROM posts WHERE dry_run = ? AND (status IN ('scheduled', 'preparing', 'ready', 'publishing')
        OR (status = 'posted' AND published_at > ?))`, dry ? 1 : 0, run.now - DAY);
   const on = (platform: string) => busy.filter(b => b.platform === platform).map(b => b.t);
+  const times = input.peak ? peakTimes(start, picked.length, on('instagram')) : picked.map((_, i) => start + i * gap * MIN);
   const over: string[] = [];
   const igPeak = peak24h(on('instagram'), times);
   if (igPeak > IG_LIMIT) over.push(`This puts ${igPeak} Instagram posts in one 24-hour stretch. The limit is ${IG_LIMIT}, so ${igPeak - IG_LIMIT} will ${input.autoShift ? 'move to the next free slot' : 'be blocked'}.`);
-  if (fb && peak24h(on('facebook'), [start + 60 * MIN]) > FB_LIMIT) over.push(`Facebook's limit of ${FB_LIMIT} Reels in 24 hours would be passed too.`);
+  if (fb && peak24h(on('facebook'), [times[0] + 60 * MIN]) > FB_LIMIT) over.push(`Facebook's limit of ${FB_LIMIT} Reels in 24 hours would be passed too.`);
   if (over.length && !input.confirm) throw new UserError(over, true);
 
   // ---- Save, all or nothing ----
@@ -165,7 +165,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
     return id;
   };
   const post = (platform: string, v: typeof all[number], key: string, trial: boolean, due: number | null, status: string) => {
-    const video = asset(v.f, 'video'), thumb = asset(thumbs.get(v.f.id)!, 'thumb');
+    const video = asset(v.f, 'video'), t = thumbs.get(v.f.id), thumb = t ? asset(t, 'thumb') : video; // See hasThumb()
     stmts.push(run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now));
@@ -179,6 +179,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   }
   return {
     count: picked.length, first: times[0], last: times.at(-1)!,
+    cover: noThumb.length ? `Instagram picks the cover itself for ${noThumb.length === 1 ? noThumb[0] : `${noThumb.length} versions`}: no usable thumbnail.` : null,
     facebook: fb ? null : `Not going to Facebook: ${fbNote}.`,
   };
 }

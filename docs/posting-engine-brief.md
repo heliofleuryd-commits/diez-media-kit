@@ -1,6 +1,6 @@
 # Build brief: diez.gg posting engine (Instagram + Facebook Reels scheduler)
 
-You are continuing work started in a claude.ai chat. Read this whole brief before writing code. Build inside the diez.gg repo. Ask me (Helio) only when a step needs my login, a payment or a secret.
+You are continuing work started in a claude.ai chat. Read this whole brief before writing code. Build inside the diez.gg repo. Ask me only when a step needs my login, a payment or a secret.
 
 ## 1. Goal
 

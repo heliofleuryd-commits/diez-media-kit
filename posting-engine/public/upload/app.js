@@ -137,8 +137,9 @@ function renderFolder() {
     v.thumb && h('img', { src: `/upload/api/thumb?id=${encodeURIComponent(v.thumb.id)}`, alt: 'Thumbnail' }),
     h('div', { class: 'caption', tabindex: 0 },
       v.caption !== null ? v.caption : h('p', { class: 'bad' }, 'caption.txt is missing from this folder.'),
-      !v.thumb && h('p', { class: 'bad' }, 'thumb.jpg is missing from this folder.'),
-      [...v.captionErrors, ...(v.thumb?.errors ?? [])].map(e => h('p', { class: 'bad' }, e)),
+      !v.thumb && h('p', { class: 'warn' }, 'thumb.jpg is missing. Instagram picks a cover itself; Facebook needs one.'),
+      (v.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
+      v.captionErrors.map(e => h('p', { class: 'bad' }, e)),
       (v.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)))));
 
   out.push(h('ul', { class: 'versions' }, v.videos.map(x => h('li', {},
@@ -151,13 +152,16 @@ function renderFolder() {
   const start = nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000;
   out.push(h('form', { class: 'form', onsubmit: submit, novalidate: true },
     h('div', { class: 'row' },
-      h('label', {}, 'First post (UK time)', h('input', { type: 'datetime-local', id: 'start', value: toInput(start), oninput: summary, required: true })),
-      h('label', {}, 'Gap (minutes)', h('input', { type: 'number', id: 'gap', min: 1, max: 1440, value: localStorage.gap ?? '30', oninput: summary, required: true })),
+      h('label', {}, 'Timing', h('select', { id: 'timing', onchange: summary },
+        h('option', { value: 'peak' }, 'Peak times (15, 17, 19, 21, 23)'), h('option', { value: 'gap' }, 'Fixed gap'))),
+      h('label', {}, h('span', { id: 'start-label' }, 'First post (UK time)'), h('input', { type: 'datetime-local', id: 'start', value: toInput(start), oninput: summary, required: true })),
+      h('label', { id: 'gap-box' }, 'Gap (minutes)', h('input', { type: 'number', id: 'gap', min: 1, max: 1440, value: localStorage.gap ?? '30', oninput: summary, required: true })),
       h('button', { class: 'primary', id: 'go' }, 'Schedule')),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', id: 'shift' }), h('span', {}, 'If the 24-hour limit is hit, move posts to the next free slot')),
     h('p', { class: 'dim', id: 'summary' }),
     h('div', { id: 'result', role: 'alert' })));
   $('folder').replaceChildren(...out);
+  $('timing').value = localStorage.timing ?? 'peak';
   renderChecks();
 }
 
@@ -182,22 +186,27 @@ function renderChecks() {
 function summary() {
   const chosen = view.videos.filter(x => picks.get(x.id).on);
   const loading = chosen.some(x => checks.get(x.id) === 'loading');
+  const peak = $('timing').value === 'peak';
+  $('gap-box').hidden = peak;
+  $('start-label').textContent = peak ? 'From (UK time)' : 'First post (UK time)';
   $('go').disabled = !chosen.length || loading || view.caption === null;
   $('go').textContent = chosen.length ? `Schedule ${chosen.length}` : 'Schedule';
   const v1 = view.videos.find(x => x.version === 1), c = v1 && checks.get(v1.id);
+  const v1Thumb = v1 && (v1.ownThumb || (view.thumb && !view.thumb.errors.length));
   const fb = view.onFacebook ? 'Facebook already has this video.'
     : !v1 ? 'There is no v1 here, so nothing goes to Facebook.'
     : c === 'loading' ? ''
+    : !v1Thumb ? 'Not going to Facebook: v1 has no usable thumbnail.'
     : c?.facebook.length ? `Not going to Facebook: ${c.facebook.join('; ')}.`
     : 'v1 goes to Facebook 1 hour after the first Instagram post.';
   $('summary').textContent = [loading && 'Checking the videos…', fb].filter(Boolean).join(' ');
-  $('summary').className = c?.facebook?.length && !view.onFacebook ? 'warn' : 'dim';
+  $('summary').className = v1 && (!v1Thumb || c?.facebook?.length) && !view.onFacebook ? 'warn' : 'dim';
 }
 
 async function submit(e) {
   e.preventDefault();
   const body = {
-    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), autoShift: $('shift').checked,
+    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: $('timing').value === 'peak', autoShift: $('shift').checked,
     items: view.videos.filter(x => picks.get(x.id).on).map(x => ({ fileId: x.id, trial: picks.get(x.id).trial })),
   };
   $('result').replaceChildren();
@@ -211,10 +220,11 @@ async function submit(e) {
 }
 async function send(body) {
   const r = await api('schedule', body);
-  localStorage.gap = body.gapMinutes;
+  if (!body.peak) localStorage.gap = body.gapMinutes;
+  localStorage.timing = body.peak ? 'peak' : 'gap';
   await refresh();
   await open();
-  $('folder').prepend(h('p', { class: 'good' }, `Scheduled ${r.count}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, UK time.${r.facebook ? ` ${r.facebook}` : ''}`));
+  $('folder').prepend(h('p', { class: 'good' }, `Scheduled ${r.count}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, UK time.${r.cover ? ` ${r.cover}` : ''}${r.facebook ? ` ${r.facebook}` : ''}`));
 }
 
 // ---- Queue ----

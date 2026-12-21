@@ -1,6 +1,6 @@
 // The publish lane: runs every minute and moves each post one step closer to live.
 import {
-  DAY, FB_DELAY, LATE_GRACE, Lock, MIN, PREPARE_LEAD, getSetting, isDry, putSetting, type Run, type WorkRow,
+  DAY, FB_DELAY, hasThumb, LATE_GRACE, Lock, MIN, PREPARE_LEAD, getSetting, isDry, putSetting, type Run, type WorkRow,
 } from './env.ts';
 import { MetaError, verifyAccounts } from './meta.ts';
 import type { Platform, Published } from './platforms/types.ts';
@@ -88,8 +88,9 @@ async function step(run: Run, platform: Platform, p: WorkRow, dryRun: boolean) {
     if (late) return fail(run, p, 'Missed its slot: the video wasn\'t ready in time. Pick a new time to try again.');
     if (!dryRun) {
       if (p.v_status === 'failed') return fail(run, p, p.v_error ?? 'Checking the video in Drive failed');
-      if (p.t_status === 'failed') return fail(run, p, p.t_error ?? 'Checking the thumbnail in Drive failed');
-      if (p.v_status !== 'ready' || p.t_status !== 'ready') return; // The files lane hasn't checked them yet
+      // A thumbnail problem never costs an Instagram post. Facebook always gets its thumbnail.
+      if (p.t_status === 'failed' && p.platform === 'facebook') return fail(run, p, p.t_error ?? 'Checking the thumbnail in Drive failed');
+      if (p.v_status !== 'ready' || !['ready', 'failed'].includes(p.t_status)) return; // The files lane hasn't checked them yet
     }
     return create(run, platform, p);
   }
@@ -108,6 +109,7 @@ async function step(run: Run, platform: Platform, p: WorkRow, dryRun: boolean) {
 
 async function create(run: Run, platform: Platform, p: WorkRow) {
   let id: string;
+  if (p.platform === 'instagram' && !hasThumb(p)) p.note = 'No custom cover: Instagram picks one';
   try { id = await platform.create(run, p); }
   catch (e) {
     if (e instanceof MetaError && e.stopsQueue) throw e;
@@ -115,7 +117,7 @@ async function create(run: Run, platform: Platform, p: WorkRow) {
   }
   await run.batch([
     run.stmt(`UPDATE posts SET status = CASE WHEN status = 'cancelled' THEN status ELSE 'preparing' END,
-      remote_id = ?, remote_created_at = ?, attempted_at = NULL, error = NULL WHERE id = ?`, id, run.now, p.id),
+      remote_id = ?, remote_created_at = ?, attempted_at = NULL, error = NULL, note = ? WHERE id = ?`, id, run.now, p.note, p.id),
     run.event('info', `${p.file_name}: handed to ${platform.label} for processing`, p.id),
   ]);
 }

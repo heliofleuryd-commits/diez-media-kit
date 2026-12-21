@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkCaption, checkFacebook, checkInstagram, parseVersion, peak24h } from '../src/rules.ts';
-import { parseLondon, toLondon } from '../src/time.ts';
+import { parseLondon, peakTimes, toLondon } from '../src/time.ts';
 import { probe } from '../src/mp4.ts';
 import { readStatus } from '../src/platforms/facebook.ts';
 import { toMetaError } from '../src/meta.ts';
@@ -19,6 +19,11 @@ test('UK time: winter, summer and both clock changes', () => {
   assert.equal(iso('2027-10-31T02:00'), '2027-10-31T02:00:00.000Z');
   assert.equal(toLondon(Date.parse('2027-07-01T23:30:00Z')), '2027-07-02T00:30');
   assert.throws(() => parseLondon('tomorrow'));
+});
+
+test('peak times run on into the next day and follow the clock change', () => {
+  const t = peakTimes(parseLondon('2027-03-27T20:00'), 4, [parseLondon('2027-03-28T15:00')]).map(toLondon);
+  assert.deepEqual(t, ['2027-03-27T21:00', '2027-03-27T23:00', '2027-03-28T17:00', '2027-03-28T19:00']);
 });
 
 test('version numbers from file names', () => {

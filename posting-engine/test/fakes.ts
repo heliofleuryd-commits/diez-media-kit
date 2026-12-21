@@ -138,7 +138,7 @@ export class Fakes {
     if (path === 'IGUSER/media') {
       const c: Container = { id: `C${++this.n}`, params: p, status: 'IN_PROGRESS', polls: 0 };
       this.containers.set(c.id, c);
-      try { c.sha = await this.sha(p.video_url); await this.sha(p.cover_url); }
+      try { c.sha = await this.sha(p.video_url); if (p.cover_url) await this.sha(p.cover_url); }
       catch { c.status = 'ERROR'; } // Meta answers with an ID anyway and reports the failed download later
       return send({ id: c.id });
     }

@@ -60,7 +60,7 @@ The Drive sign-in is stored encrypted in the database, because a Worker can't wr
 
 ## 4. Go live
 
-1. Put each video in its own folder under `GTA6/trial reels`, with `thumb.jpg` and `caption.txt`.
+1. Put each video in its own folder under `GTA6/trial reels`, with `caption.txt` and `thumb.jpg`. Without a thumbnail Instagram picks its own cover, and nothing goes to Facebook.
 2. Schedule one while still in dry run and read the Log at the bottom of the queue.
 3. Set `DRY_RUN` to `"false"` in `wrangler.jsonc` and deploy. Dry-run posts are never sent afterwards.
 4. Schedule **one** version. Check on Instagram: public, a Reel, on the main grid, right cover. One hour later check the Facebook Page the same way.

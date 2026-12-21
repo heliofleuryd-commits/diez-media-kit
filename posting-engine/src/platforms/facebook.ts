@@ -6,8 +6,11 @@ import { mediaUrl, ownCount, type Platform, type RemoteStatus } from './types.ts
 interface Phase { status?: string; publish_status?: string; error?: { message?: string }; errors?: { message?: string }[] }
 interface VideoStatus { video_status?: string; uploading_phase?: Phase; processing_phase?: Phase; publishing_phase?: Phase }
 
+/** #Shorts is a YouTube tag. */
+export const facebookCaption = (c: string) => c.replace(/[^\S\n]*#shorts(?![\p{L}\p{N}_])/giu, '').replace(/^[^\S\n]+/gm, '').trim();
+
 export function finishParams(p: WorkRow): Record<string, string> {
-  return { upload_phase: 'finish', video_id: p.remote_id ?? '', video_state: 'PUBLISHED', description: p.caption };
+  return { upload_phase: 'finish', video_id: p.remote_id ?? '', video_state: 'PUBLISHED', description: facebookCaption(p.caption) };
 }
 
 export function readStatus(s: VideoStatus): RemoteStatus {
