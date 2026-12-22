@@ -567,6 +567,21 @@ describe('posting engine', () => {
     assert.deepEqual((await w.call('push')).data.devices, []);
   });
 
+  test('a trial reel stays on Instagram', async () => {
+    const v = video('TRIALONLY', 1), at = slot();
+    await w.call('youtube-auto', { on: true });
+    const r = await plan(v, at, { items: [{ fileId: v.files[0].id, trial: true }] });
+    assert.equal(r.status, 200); assert.match(r.data.facebook, /trial reels stay on Instagram/);
+    await run(at - 30 * MIN, at + 2 * MIN);
+    assert.equal(await statuses(v), 'i:posted');
+    assert.deepEqual(livePosts(v).map(m => m.trial), [true]);
+    const [p] = await posts(v);
+    assert.equal(p.video, v.files[0].id, 'the file to open in Drive');
+    assert.equal((await w.call(`post-caption?id=${p.id}`)).data.caption, v.caption);
+    assert.equal((await w.call('post-caption?id=nope')).status, 400);
+    await w.call('youtube-auto', { on: false });
+  });
+
   test('ideas: shared from the phone, or written down', async () => {
     const list = async () => (await w.call('ideas')).data, { link } = await list();
     const share = (x: string, base = link) => fetch(base.replace(/^https?:\/\/[^/]+/, w.url) + x).then(async r => [r.status, await r.text()] as const);
@@ -574,6 +589,7 @@ describe('posting engine', () => {
     assert.deepEqual(await share(`${tik}?_r=1&_t=abc`), [200, `Saved: About ${tik}`]);
     assert.match((await share(encodeURIComponent(`${tik}?x=2`)))[1], /^Already saved/);
     assert.deepEqual(await share('https://www.instagram.com/reel/ABC/?igsh=xyz=='), [200, 'Saved: Instagram video']);
+    assert.match((await share('https://www.instagram.com/share/Fxyz'))[1], /^Already saved/, 'its short link is the same reel');
     assert.equal((await share('https://www.youtube.com/watch?v=gone&si=1'))[0], 200, 'saved even without a title');
     assert.equal((await share('https://vm.tiktok.com/ZMabc/'))[1], 'Saved: TikTok video');
     assert.match((await share('https://www.tiktok.com/@maker/video/gone9'))[1], /^Already saved/, 'the short link and the full one are the same video');
@@ -589,9 +605,9 @@ describe('posting engine', () => {
     assert.equal(ideas.find((i: any) => i.source === 'YouTube').link, 'https://www.youtube.com/watch?v=gone');
     const cover = await fetch(`${w.url}/upload/api/idea-cover?id=${t.id}`, { headers: { cookie: 'admin_token=good.admin.token' } });
     assert.deepEqual([cover.status, cover.headers.get('content-type'), [...new Uint8Array(await cover.arrayBuffer())]], [200, 'image/jpeg', [0xff, 0xd8, 1, 2, 3]]);
-    await w.call('idea-change', { id: t.id, note: 'Use this hook', done: true });
+    await w.call('idea-change', { id: t.id, note: 'Use this hook', topic: 'Robbing the police station', planned: true, done: true });
     const after = (await list()).ideas.find((i: any) => i.id === t.id);
-    assert.equal(after.note, 'Use this hook'); assert.ok(after.done_at);
+    assert.equal(after.note, 'Use this hook'); assert.ok(after.done_at); assert.ok(after.planned_at); assert.equal(after.topic, 'Robbing the police station');
     await w.call('idea-delete', { id: t.id });
     assert.equal((await list()).ideas.length, 3);
     assert.equal((await fetch(`${w.url}/upload/api/ideas`)).status, 401);

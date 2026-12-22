@@ -8,7 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
-import { cancelBatch, cancelPost, captionView, checkById, folderView, retime, schedule, state, toYoutube, UserError, youtubeAuto, type ScheduleInput } from './schedule.ts';
+import { cancelBatch, cancelPost, captionView, checkById, folderView, postCaption, retime, schedule, state, toYoutube, UserError, youtubeAuto, type ScheduleInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -87,6 +87,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
       return json({ name: await folderName(run, id), ...view });
     }
     case 'GET caption': return json(await captionView(run, url.searchParams.get('id') ?? ''));
+    case 'GET post-caption': return json(await postCaption(run, url.searchParams.get('id') ?? ''));
     case 'GET thumb': {
       const res = await download(run, url.searchParams.get('id') ?? '');
       if (res.headers.get('Content-Type') !== 'image/jpeg') return json({ error: 'Not a JPEG' }, 400);

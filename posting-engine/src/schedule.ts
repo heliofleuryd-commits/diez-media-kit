@@ -90,6 +90,13 @@ export async function captionView(run: Run, id: string) {
   return { caption, errors: checkCaption(caption) };
 }
 
+/** The caption a post went out with, or will. */
+export async function postCaption(run: Run, id: string) {
+  const p = await run.first<{ caption: string }>('SELECT COALESCE(p.own_caption, b.caption) AS caption FROM posts p JOIN batches b ON b.id = p.batch_id WHERE p.id = ?', id);
+  if (!p) throw new UserError('This post is gone.');
+  return p;
+}
+
 // ---- Scheduling ----
 export interface ScheduleInput {
   folderId: string; items: { fileId: string; trial?: boolean; caption?: string }[];
@@ -163,9 +170,12 @@ export async function schedule(run: Run, input: ScheduleInput) {
   if (problems.length) throw new UserError(problems);
 
   // ---- Facebook: once per video, the version that does best on Instagram (winner.ts). Until then the row holds the first that fits. ----
+  // Trial reels are only a try-out on Instagram: they never go on to Facebook or YouTube
+  const isTrial = (v: typeof all[number]) => items.find(x => x.fileId === v.f.id)?.trial === true, real = picked.filter(v => !isTrial(v));
   let fb: typeof all[number] | null = null, fbNote = '';
-  if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
-  else for (const v of picked) {
+  if (!real.length) fbNote = 'trial reels stay on Instagram';
+  else if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
+  else for (const v of real) {
     const bad = (await checkVideo(run, v.f)).facebook;
     if (!bad.length && thumbs.has(v.f.id)) { fb = v; break; }
     fbNote ||= bad.join('; ') || 'it needs a thumbnail';
@@ -173,10 +183,10 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   // ---- YouTube: the same version as Facebook. A video too long for Facebook can still be a Short. ----
   let yt: typeof all[number] | null = null;
-  if (await getSetting(run, 'youtube_auto') && await getSetting(run, 'youtube_refresh')
+  if (real.length && await getSetting(run, 'youtube_auto') && await getSetting(run, 'youtube_refresh')
     && !await run.first(`SELECT 1 FROM posts WHERE ${ACTIVE} AND unique_key = ?`, `${prefix}yt:${folderId}:${base}`)) {
     yt = fb;
-    if (!yt) for (const v of picked) {
+    if (!yt) for (const v of real) {
       const { info } = await checkVideo(run, v.f);
       if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
     }
@@ -214,7 +224,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now, captions.get(v.f.id)!));
   };
-  picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}`, items.find(x => x.fileId === v.f.id)?.trial === true, times[i], 'scheduled'));
+  picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}`, isTrial(v), times[i], 'scheduled'));
   if (fb) post('facebook', fb, `fb:${folderId}:${base}`, false, null, 'waiting');
   if (yt) post('youtube', yt, `yt:${folderId}:${base}`, false, null, 'waiting');
   try { await run.batch(stmts); }
@@ -300,8 +310,8 @@ export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
-        b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb
-      FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id
+        b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
+      FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 600`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),

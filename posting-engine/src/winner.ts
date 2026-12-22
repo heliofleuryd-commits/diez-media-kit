@@ -39,7 +39,7 @@ const FITS = {
 };
 const best = (platform: keyof typeof FITS) => `
   SELECT p.*, COALESCE(p.own_caption, b.caption) AS caption FROM posts p JOIN batches b ON b.id = p.batch_id
-  WHERE p.batch_id = ? AND p.platform = 'instagram' AND p.status = 'posted' AND p.thumb_asset_id <> p.video_asset_id
+  WHERE p.batch_id = ? AND p.platform = 'instagram' AND p.trial = 0 AND p.status = 'posted' AND p.thumb_asset_id <> p.video_asset_id
     AND EXISTS (SELECT 1 FROM checks c WHERE c.md5 = p.video_md5 AND ${FITS[platform]})
   ORDER BY p.views DESC NULLS LAST, p.likes DESC NULLS LAST, p.version LIMIT 1`;
 

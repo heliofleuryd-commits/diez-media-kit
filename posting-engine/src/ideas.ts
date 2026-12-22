@@ -18,13 +18,14 @@ export function readIdea(text: string) {
   return { link: u.href, source, note: text.replace(found, ' ').replace(/[ \t]+/g, ' ').trim() };
 }
 
-/** The TikTok app shares short links. The full one says who made it, and is the same for every share. */
+/** The TikTok and Instagram apps share short links. The full one is the same for every share, and TikTok's says who made it. */
 async function fullLink(run: Run, link: string) {
   const u = new URL(link), base = run.env.OEMBED_BASE;
-  if (!/^(vm|vt)\.tiktok\.com$/.test(u.hostname) && !(/(^|\.)tiktok\.com$/.test(u.hostname) && u.pathname.startsWith('/t/'))) return link;
+  const insta = /(^|\.)instagram\.com$/.test(u.hostname) && u.pathname.startsWith('/share/');
+  if (!insta && !/^(vm|vt)\.tiktok\.com$/.test(u.hostname) && !(/(^|\.)tiktok\.com$/.test(u.hostname) && u.pathname.startsWith('/t/'))) return link;
   try {
-    const res = await run.fetch(base ? `${new URL(base).origin}/short` : link, { redirect: 'manual' }, 5000), to = readIdea(res.headers.get('Location') ?? '');
-    return to.source === 'TikTok' && to.link!.includes('/video/') ? to.link! : link;
+    const res = await run.fetch(base ? `${new URL(base).origin}/short${insta ? '-ig' : ''}` : link, { redirect: 'manual' }, 5000), to = readIdea(res.headers.get('Location') ?? '');
+    return (insta ? to.source === 'Instagram' && /\/(reel|reels|p|tv)\/[\w-]+/.test(to.link!) : to.source === 'TikTok' && to.link!.includes('/video/')) ? to.link! : link;
   } catch { return link; }
 }
 
@@ -85,9 +86,11 @@ export async function saveShared(req: Request, run: Run, key: string): Promise<R
 
 export const listIdeas = async (run: Run) => ({
   link: `${run.env.SITE_URL || run.env.WORKER_URL}/upload/save/${await ideasKey(run)}?link=`,
-  ideas: await run.all('SELECT id, at, link, source, title, author, note, shared, done_at, cover IS NOT NULL AS cover FROM ideas ORDER BY at DESC LIMIT 500'),
+  ideas: await run.all('SELECT id, at, link, source, title, author, note, shared, done_at, topic, points, planned_at, cover IS NOT NULL AS cover FROM ideas ORDER BY at DESC LIMIT 500'),
 });
-export async function changeIdea(run: Run, b: { id?: unknown; note?: unknown; done?: unknown }) {
+export async function changeIdea(run: Run, b: { id?: unknown; note?: unknown; topic?: unknown; done?: unknown; planned?: unknown }) {
+  if (typeof b.topic === 'string') await run.exec('UPDATE ideas SET topic = ? WHERE id = ?', b.topic.trim().slice(0, 120) || null, String(b.id));
+  if (typeof b.planned === 'boolean') await run.exec('UPDATE ideas SET planned_at = ? WHERE id = ?', b.planned ? run.now : null, String(b.id));
   if (typeof b.note === 'string') await run.exec('UPDATE ideas SET note = ? WHERE id = ?', b.note.trim().slice(0, 5000), String(b.id));
   if (typeof b.done === 'boolean') await run.exec('UPDATE ideas SET done_at = ? WHERE id = ?', b.done ? run.now : null, String(b.id));
 }

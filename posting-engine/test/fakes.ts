@@ -121,6 +121,7 @@ export class Fakes {
       return send({ title: `About ${about}`, author_name: 'Someone', thumbnail_url: `${this.url}/idea.jpg` });
     }
     if (path === '/short') { s.writeHead(301, { Location: 'https://www.tiktok.com/@maker/video/gone9?_r=1' }); return void s.end(); }
+    if (path === '/short-ig') { s.writeHead(302, { Location: 'https://www.instagram.com/reel/ABC/?cnvx=1' }); return void s.end(); }
     if (path === '/idea.jpg') { s.writeHead(200, { 'Content-Type': 'image/jpeg' }); return void s.end(Buffer.from([0xff, 0xd8, 1, 2, 3])); }
     if (path.startsWith('/push/')) {
       const phone = this.phones.find(p => p.endpoint.endsWith(path))!;

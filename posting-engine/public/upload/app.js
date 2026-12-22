@@ -696,6 +696,19 @@ const score = p => p.views != null ? `${p.views.toLocaleString('en-GB')} views` 
 /** The Facebook and YouTube posts of this same version. */
 const twins = (g, p) => g.filter(o => o.platform !== 'instagram' && o.file_name === p.file_name && !['waiting', 'cancelled', 'skipped'].includes(o.status));
 
+const postCaptions = new Map();
+async function loadCaption(id) {
+  if (!postCaptions.has(id)) postCaptions.set(id, (await api(`post-caption?id=${id}`)).caption);
+  return postCaptions.get(id);
+}
+async function copyCaption(id) {
+  try {
+    const text = postCaptions.get(id) ?? await loadCaption(id);
+    try { await navigator.clipboard.writeText(text); toast('Caption copied.'); }
+    catch { ask({ body: [h('p', {}, 'Hold the text to copy it:'), h('p', { class: 'wrap lines' }, text)] }); }
+  } catch (err) { toast(err.message); }
+}
+
 /** #video=ID: the versions in short. #video=ID/POST: one version. This is what a notification opens. */
 function renderVideo(arg) {
   const [id, post] = arg.split('/'), g = state ? byVideo().get(id) : null;
@@ -707,12 +720,15 @@ function renderVideo(arg) {
 
   const one = g.find(p => p.id === post);
   if (one) {
+    loadCaption(one.id).catch(() => {}); // Ready before the tap: an iPhone only lets a page copy right when you tap
     const all = [one, ...twins(g, one)];
     return $('video').replaceChildren(...[
       trail(name, ver(one)),
       h('div', { class: 'card one' }, one.thumb ? picture(thumbUrl(one.thumb)) : h('span', { class: 'pic' }, icon('film')),
         h('h2', {}, ver(one)), one === top && h('span', { class: 'chip best' }, 'Best on Instagram'), score(one) && h('p', { class: 'dim num' }, score(one)),
-        all.filter(p => p.permalink).map(p => h('a', { class: `btn big ${p === one ? 'primary' : ''}`, href: p.permalink, target: '_blank', rel: 'noreferrer' }, `Open on ${PLATFORM[p.platform]}`))),
+        all.filter(p => p.permalink).map(p => h('a', { class: `btn big ${p === one ? 'primary' : ''}`, href: p.permalink, target: '_blank', rel: 'noreferrer' }, `Open on ${PLATFORM[p.platform]}`)),
+        one.video && h('a', { class: 'btn big', href: `https://drive.google.com/file/d/${encodeURIComponent(one.video)}/view`, target: '_blank', rel: 'noreferrer' }, 'Open in Google Drive'),
+        h('button', { class: 'btn big', onclick: () => copyCaption(one.id) }, 'Copy caption')),
       h('ul', { class: 'card list' }, all.map(postRow))].filter(Boolean));
   }
 
@@ -754,28 +770,33 @@ $('idea-paste').onclick = async () => {
   try { $('idea-text').value = await navigator.clipboard.readText(); } catch { $('idea-text').focus(); return toast('Hold in the box and tap Paste.'); }
   if ($('idea-text').value.trim()) $('idea-form').requestSubmit(); else toast('Nothing is copied yet.');
 };
-function editIdea(i) {
-  const note = h('textarea', { rows: 5, maxlength: 5000, 'aria-label': 'Note' });
-  note.value = i.note;
-  ask({ ok: 'Save', onOk: () => change({ id: i.id, note: note.value }), body: [h('p', {}, i.title ?? (i.link ? `${i.source} video` : 'Your note')), note,
-    h('button', { type: 'button', class: 'link bad', onclick: () => ask({ text: 'Delete this idea? It can\'t be brought back.', ok: 'Delete', onOk: async () => { await api('idea-delete', { id: i.id }); await loadIdeas(); toast('Deleted.'); } }) }, 'Delete idea')] });
+const ideaName = i => i.topic ?? i.title ?? (i.link ? (i.source === 'Link' ? new URL(i.link).hostname.replace(/^www\./, '') : `${i.source} video`) : i.note.split('\n')[0]);
+function openIdea(i) {
+  const topic = h('input', { maxlength: 120, placeholder: 'Like: Top 3 cars with no tracker' }), note = h('textarea', { rows: 3, maxlength: 5000 });
+  topic.value = i.topic ?? ''; note.value = i.note;
+  ask({ ok: 'Save', onOk: () => change({ id: i.id, note: note.value, topic: topic.value }), body: [h('div', { class: 'idea-open' },
+    i.link && h('p', { class: 'dim' }, i.title ?? `${i.source} video`),
+    i.link && h('a', { class: 'btn big', href: i.link, target: '_blank', rel: 'noreferrer' }, `Open ${i.source === 'Link' ? 'link' : `on ${i.source}`}`),
+    h('label', {}, 'Video to make', topic),
+    i.points && h('div', {}, h('b', {}, 'What theirs says'), h('ul', { class: 'points' }, i.points.split('\n').map(p => h('li', {}, p)))),
+    h('label', {}, 'Your note', note),
+    h('button', { type: 'button', class: 'link bad', onclick: () => ask({ text: 'Delete this idea? It can\'t be brought back.', ok: 'Delete', onOk: async () => { await api('idea-delete', { id: i.id }); await loadIdeas(); toast('Deleted.'); } }) }, 'Delete idea'))] });
 }
 function ideaRow(i) {
-  const lines = i.note.split('\n'), title = i.title ?? (i.link ? (i.source === 'Link' ? new URL(i.link).hostname.replace(/^www\./, '') : `${i.source} video`) : lines[0]), note = i.link ? i.note : lines.slice(1).join(' ').trim();
-  const inside = [i.cover ? picture(`/upload/api/idea-cover?id=${i.id}`) : h('span', { class: 'pic' }, icon(i.link ? 'film' : 'pen')),
-    h('div', {}, h('h3', {}, title), note && h('p', { class: 'idea-note' }, note), h('p', { class: 'dim num' }, [i.source, i.author, dayOnly.format(i.at)].filter(Boolean).join(', ')))];
+  const name = ideaName(i), note = i.link || i.topic ? i.note : i.note.split('\n').slice(1).join(' ').trim(), planned = Boolean(i.planned_at);
+  const act = (b, said) => () => change({ id: i.id, ...b }).then(() => toast(said), err => toast(err.message));
   return h('li', { class: `idea ${i.done_at ? 'done' : ''}` },
-    i.link ? h('a', { class: 'ver', href: i.link, target: '_blank', rel: 'noreferrer' }, inside) : h('button', { class: 'ver', onclick: () => editIdea(i) }, inside),
-    h('button', { class: 'round', 'aria-label': `Note for ${title}`, title: 'Note', onclick: () => editIdea(i) }, icon('pen')),
-    h('button', { class: 'round tick', 'aria-pressed': String(Boolean(i.done_at)), 'aria-label': `Used: ${title}`, title: 'Used', onclick: () => change({ id: i.id, done: !i.done_at }).then(() => toast(i.done_at ? 'Back in your ideas.' : 'Moved to Used.'), err => toast(err.message)) }, icon('check')));
+    h('button', { class: 'ver', onclick: () => openIdea(i) }, i.cover ? picture(`/upload/api/idea-cover?id=${i.id}`) : h('span', { class: 'pic' }, icon(i.link ? 'film' : 'pen')),
+      h('div', {}, h('h3', {}, name), note && h('p', { class: 'idea-note' }, note), h('p', { class: 'dim num' }, [i.source, i.author, dayOnly.format(i.at)].filter(Boolean).join(', ')))),
+    !i.done_at && h('button', { class: 'round plan', 'aria-pressed': String(planned), 'aria-label': `On the roadmap: ${name}`, title: 'Roadmap', onclick: act({ planned: !planned }, planned ? 'Off the roadmap.' : 'On your roadmap.') }, icon('flag')),
+    h('button', { class: 'round tick', 'aria-pressed': String(Boolean(i.done_at)), 'aria-label': `Done: ${name}`, title: 'Done', onclick: act({ done: !i.done_at }, i.done_at ? 'Back in your ideas.' : 'Done. You find it under Done.') }, icon('check')));
 }
 function renderIdeas() {
-  const all = ideas.ideas, todo = all.filter(i => !i.done_at), used = all.length - todo.length, has = s => todo.some(i => i.source === s);
-  const kinds = ['All', ...['Instagram', 'TikTok', 'YouTube', 'Link', 'Note'].filter(has), ...(used ? ['Used'] : [])];
-  if (!kinds.includes(show)) show = 'All';
-  $('idea-filter').replaceChildren(...(kinds.length > 2 || used ? kinds : []).map(k => h('button', { type: 'button', 'aria-pressed': String(k === show), onclick: () => { show = k; renderIdeas(); } }, { Link: 'Links', Note: 'Notes' }[k] ?? k)));
-  const list = show === 'Used' ? all.filter(i => i.done_at) : todo.filter(i => show === 'All' || i.source === show);
-  $('idea-list').replaceChildren(...(list.length ? list.map(ideaRow) : [h('li', { class: 'empty' }, 'No ideas yet. Share a reel to Diez Studio, or write one above.')]));
+  const all = ideas.ideas, todo = all.filter(i => !i.done_at), road = todo.filter(i => i.planned_at).sort((x, y) => x.planned_at - y.planned_at), done = all.filter(i => i.done_at);
+  const lists = { All: todo, Roadmap: road, ...Object.fromEntries([['Instagram', 'Instagram'], ['TikTok', 'TikTok'], ['YouTube', 'YouTube'], ['Links', 'Link'], ['Notes', 'Note']].map(([k, s]) => [k, todo.filter(i => i.source === s)]).filter(([, l]) => l.length)), ...(done.length ? { Done: done } : {}) };
+  if (!lists[show]) show = 'All';
+  $('idea-filter').replaceChildren(...(all.length ? Object.keys(lists) : []).map(k => h('button', { type: 'button', 'aria-pressed': String(k === show), onclick: () => { show = k; renderIdeas(); } }, k, k === 'Roadmap' && road.length > 0 && h('small', { class: 'num' }, ` ${road.length}`))));
+  $('idea-list').replaceChildren(...(lists[show].length ? lists[show].map(ideaRow) : [h('li', { class: 'empty' }, show === 'Roadmap' ? 'Nothing planned yet. Tap the flag on an idea you want to make.' : 'No ideas yet. Share a reel to Diez Studio, or write one above.')]));
   const works = all.some(i => i.shared), steps = $('idea-share').firstChild;
   if (steps?.dataset.works === String(works)) return; // Leave it open while following the steps
   $('idea-share').replaceChildren(h('details', { class: 'card tech', 'data-works': String(works), open: !works && isIphone },
