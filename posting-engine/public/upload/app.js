@@ -669,7 +669,7 @@ function renderHome() {
     : bad.length ? h('div', { class: 'hero bad' }, h('p', {}, 'Needs you'), h('h2', {}, bad.length === 1 ? '1 post didn\'t go out' : `${bad.length} posts didn't go out`), h('small', {}, next ? `The rest carries on. Next at ${soon(next.due_at)}.` : 'See why below, and try again with one tap.'))
     : next ? h('div', { class: 'hero' }, h('p', {}, 'Next up'), h('h2', {}, next.video_name), h('small', { class: 'num' }, `${ver(next)} on ${PLATFORM[next.platform]}, ${soon(next.due_at)} `, h('b', { 'data-until': next.due_at }, until(next.due_at))))
     : going.length ? h('div', { class: 'hero' }, h('p', {}, 'Picking the best one'), h('h2', {}, going[0][0].video_name), h('small', {}, headline(going[0])))
-    : h('div', { class: 'hero calm' }, h('p', {}, 'All quiet'), h('h2', {}, live ? `${plural(live, 'post')} live in the last 24 hours` : 'Nothing is scheduled'), h('small', {}, live ? 'Everything went out. Nothing else is scheduled.' : 'Pick some reels and they show up here.'));
+    : h('p', { class: 'calm' }, live > 0 && icon('check'), live ? `${plural(live, 'post')} live in the last 24 hours` : 'Nothing is scheduled');
   $('home').replaceChildren(...[
     hero, setupCard(),
     bad.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Didn\'t go out'), h('ul', { class: 'card fails' }, bad.map(p => h('li', {}, icon('alert'),

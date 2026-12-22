@@ -221,7 +221,8 @@ input[type=range]:not([type=checkbox], [type=radio]) { padding: 0; border: 0; mi
 .hero { padding: 22px; border-radius: 22px; color: #fff; background: linear-gradient(130deg, #d61f86, #6d28d9 52%, #1668d8); }
 .hero p { font-weight: 700; font-size: 13px; } .hero h2 { font-size: 26px; line-height: 1.15; margin: 4px 0 8px; } .hero small { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .hero b { display: inline-block; padding: 1px 9px; border-radius: 9px; background: rgb(255 255 255 / .22); }
-.hero.bad { background: #b0123b; } .hero.calm { background: #17132a; }
+.hero.bad { background: #b0123b; }
+.calm { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; } .calm svg { width: 18px; height: 18px; color: var(--good); }
 .vid { display: flex; align-items: center; gap: 14px; padding: 12px; color: var(--text); text-decoration: none; font-weight: 500; }
 .vid > div { flex: 1; min-width: 0; } .vid > svg { color: var(--dim); }
 .vid .pic { width: 60px; height: 90px; border-radius: 12px; flex: none; } .vid.big .pic { width: 84px; height: 132px; }
