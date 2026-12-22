@@ -32,5 +32,6 @@
     "YT_CHANNEL_ID": "UCdxcmyJzU0jkjj9fiddKWVQ",
     "YT_CHANNEL_NAME": "DIEZ (@imDiez)"
   },
+  "version_metadata": { "binding": "VERSION" },
   "observability": { "enabled": true }
 }

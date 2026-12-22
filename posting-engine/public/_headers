@@ -1,0 +1,3 @@
+/upload/sw.js
+  Service-Worker-Allowed: /upload
+  Cache-Control: no-cache

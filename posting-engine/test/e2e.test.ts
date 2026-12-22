@@ -1,7 +1,7 @@
 // The real Worker and D1 (local), against fake Drive and Meta servers. Time is simulated minute by minute.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { Fakes, md5, mp4 } from './fakes.ts';
+import { Fakes, md5, mp4, Phone } from './fakes.ts';
 import { PASSWORD, startWorker, type Worker } from './worker.ts';
 import { toSpain } from '../src/time.ts';
 
@@ -493,6 +493,116 @@ describe('posting engine', () => {
     assert.equal(await statuses(bare), 'f:posted i:posted y:posted');
     assert.match((await posts(bare)).find((p: any) => p.platform === 'youtube').note, /thumbnail not set/);
     await w.call('youtube-auto', { on: false });
+  });
+
+  test('the phone: every live post, every failure, and a report 5 minutes after the last one', async () => {
+    const p = new Phone(f.url, 'one'); f.phones.push(p);
+    assert.equal((await w.call('push-on', { ...p.subscription, endpoint: 'https://evil.example/x' })).status, 400, 'only real push servers');
+    p.key = (await w.call('push')).data.key;
+    assert.equal((await w.call('push')).data.key, p.key, 'the key stays the same');
+    assert.equal((await w.call('push-on', p.subscription)).status, 200);
+    assert.equal((await w.call('push-test', { endpoint: p.endpoint })).status, 200);
+    assert.equal(p.got.pop()!.kind, 'test');
+
+    const v = video('PHONE', 3), at = slot(), said = (kind: string) => p.got.filter(n => n.kind === kind && n.title.includes('PHONE'));
+    await w.call('youtube-auto', { on: true });
+    f.views[md5(v.files[1].data)] = 50;
+    await plan(v, at, { gapMinutes: 1 });
+    await run(at - 30 * MIN, at + 6 * MIN);
+    assert.deepEqual(said('live').map(n => (n.at - at) / MIN), [0, 1, 2], 'told in the same minute');
+    assert.match(said('live')[1].title, /^Live on Instagram: PHONE$/);
+    assert.match(said('live')[1].body, /Version 2 just went live\. 2 of 3 are out/);
+    assert.equal(said('report').length, 0);
+    await run(at + 7 * MIN, at + 61 * MIN);
+    assert.equal(said('report').length, 1);
+    assert.equal((said('report')[0].at - at) / MIN, 7, '5 minutes after the last slot');
+    assert.match(said('report')[0].title, /all 3 are live/);
+    assert.match(said('report')[0].body, new RegExp(`goes to Facebook and YouTube at ${toSpain(at + 62 * MIN).slice(11)}`));
+    await run(at + 62 * MIN, at + 85 * MIN);
+    assert.deepEqual(said('live').slice(3).map(n => n.title).sort(), ['Live on Facebook: PHONE', 'Live on YouTube: PHONE']);
+    assert.equal(said('report').length, 2);
+    assert.match(said('report')[1].title, /all done/);
+    assert.match(said('report')[1].body, /Version 2 is live on Facebook and YouTube/);
+    assert.equal(said('bad').length, 0);
+    assert.match(said('report')[1].url, /^\/upload#video=/);
+    await w.call('youtube-auto', { on: false });
+
+    // A failure is told at once, with its reason, and is in the report. A retry that fails again is told again.
+    const bad = video('PHONEBAD', 2), at2 = slot();
+    f.behave[bad.caption] = { processingError: true };
+    await plan(bad, at2);
+    await run(at2 - 30 * MIN, at2 + 16 * MIN);
+    const fails = () => p.got.filter(n => n.kind === 'bad' && n.title === 'Failed on Instagram: PHONEBAD');
+    assert.ok(fails().length >= 1 && fails()[0].at < at2, 'known before its slot');
+    assert.match(fails()[0].body, /^Versions? 1.*: .{10,}/);
+    const report = p.got.filter(n => n.kind === 'report' && n.title.startsWith('PHONEBAD'));
+    assert.equal(report.length, 1);
+    assert.match(report[0].title, /2 of 2 failed/);
+    const before = fails().length, again = (await posts(bad)).find((x: any) => x.status === 'failed');
+    // The retry has to be in the future of the real clock too, so use a later slot
+    assert.equal((await w.call('retime', { id: again.id, at: toSpain(at2 + DAY) })).status, 200);
+    await run(at2 + DAY - 30 * MIN, at2 + DAY);
+    assert.equal(fails().length, before + 1);
+
+    // A push server that is down gets it later; live posts can be silent; a removed app is forgotten
+    const late = video('PHONELATE', 1), at3 = slot();
+    p.answer = 503;
+    await plan(late, at3); await run(at3 - 30 * MIN, at3 + MIN);
+    p.answer = 201; await run(at3 + 2 * MIN, at3 + 6 * MIN);
+    assert.deepEqual(p.got.filter(n => n.title.includes('PHONELATE')).map(n => n.kind), ['live', 'report']);
+    await w.call('push-live', { on: false });
+    const quiet = video('PHONEQUIET', 1), at4 = slot();
+    await plan(quiet, at4); await run(at4 - 30 * MIN, at4 + 6 * MIN);
+    assert.deepEqual(p.got.filter(n => n.title.includes('PHONEQUIET')).map(n => n.kind), ['report']);
+    assert.ok((await w.call('state')).data.notices.some((n: any) => n.title === 'Live on Instagram: PHONEQUIET'), 'still in the list');
+    await w.call('push-live', { on: true });
+    f.tokenDead = true;
+    const dead = video('PHONEDEAD', 1), at5 = slot();
+    await plan(dead, at5); await run(at5 - 30 * MIN, at5 - 20 * MIN);
+    f.tokenDead = false;
+    assert.equal(p.got.filter(n => n.title === 'Posting has stopped').length, 1, 'told once');
+    await w.call('check-meta', {});
+    p.answer = 410;
+    await run(at5 - 19 * MIN, at5 + MIN);
+    assert.deepEqual((await w.call('push')).data.devices, []);
+  });
+
+  test('ideas: shared from the phone, or written down', async () => {
+    const list = async () => (await w.call('ideas')).data, { link } = await list();
+    const share = (x: string, base = link) => fetch(base.replace(/^https?:\/\/[^/]+/, w.url) + x).then(async r => [r.status, await r.text()] as const);
+    const tik = 'https://www.tiktok.com/@a/video/123';
+    assert.deepEqual(await share(`${tik}?_r=1&_t=abc`), [200, `Saved: About ${tik}`]);
+    assert.match((await share(encodeURIComponent(`${tik}?x=2`)))[1], /^Already saved/);
+    assert.deepEqual(await share('https://www.instagram.com/reel/ABC/?igsh=xyz=='), [200, 'Saved: Instagram video']);
+    assert.equal((await share('https://www.youtube.com/watch?v=gone&si=1'))[0], 200, 'saved even without a title');
+    assert.equal((await share('https://vm.tiktok.com/ZMabc/'))[1], 'Saved: TikTok video');
+    assert.match((await share('https://www.tiktok.com/@maker/video/gone9'))[1], /^Already saved/, 'the short link and the full one are the same video');
+    const short = (await list()).ideas.find((i: any) => i.author === '@maker');
+    await w.call('idea-delete', { id: short.id });
+    assert.equal((await share(''))[0], 400);
+    assert.equal((await share(tik, link.replace(/save\/[^?]+/, 'save/wrong')))[0], 403);
+    assert.equal((await w.call('idea', { text: 'Bugatti at the docks' })).status, 200);
+    const { ideas } = await list();
+    assert.deepEqual(ideas.map((i: any) => i.source).sort(), ['Instagram', 'Note', 'TikTok', 'YouTube']);
+    const t = ideas.find((i: any) => i.source === 'TikTok');
+    assert.equal(t.link, tik); assert.equal(t.author, 'Someone'); assert.equal(t.cover, 1);
+    assert.equal(ideas.find((i: any) => i.source === 'YouTube').link, 'https://www.youtube.com/watch?v=gone');
+    const cover = await fetch(`${w.url}/upload/api/idea-cover?id=${t.id}`, { headers: { cookie: 'admin_token=good.admin.token' } });
+    assert.deepEqual([cover.status, cover.headers.get('content-type'), [...new Uint8Array(await cover.arrayBuffer())]], [200, 'image/jpeg', [0xff, 0xd8, 1, 2, 3]]);
+    await w.call('idea-change', { id: t.id, note: 'Use this hook', done: true });
+    const after = (await list()).ideas.find((i: any) => i.id === t.id);
+    assert.equal(after.note, 'Use this hook'); assert.ok(after.done_at);
+    await w.call('idea-delete', { id: t.id });
+    assert.equal((await list()).ideas.length, 3);
+    assert.equal((await fetch(`${w.url}/upload/api/ideas`)).status, 401);
+  });
+
+  test('the app stays logged in for a year', async () => {
+    const send = (cookie: string) => fetch(`${w.url}/upload/api/remember`, { method: 'POST', headers: { cookie, 'X-Diez': '1' } });
+    assert.equal((await send('')).status, 401);
+    const set = (await send('admin_token=good.admin.token')).headers.get('set-cookie')!;
+    assert.match(set, /Max-Age=31536000/);
+    assert.equal((await w.call('state', undefined, { cookie: set.split(';')[0] })).status, 200);
   });
 
   test('no token in the logs, and the fakes saw nothing unexpected', async () => {

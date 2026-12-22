@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fakes, mp4 } from './fakes.ts';
 import { PASSWORD, startWorker } from './worker.ts';
+import { toSpain } from '../src/time.ts';
 
 const f = new Fakes();
 await f.start();
@@ -37,5 +38,17 @@ const real = join(tmpdir(), 'diez-demo.mp4');
 if (existsSync(real)) { const data = readFileSync(real); for (const x of f.files) if (x.name.startsWith('BP ROLLS 1.')) x.data = data; }
 exportsOf('3 CARS', 10, 400, false);
 const w = await startWorker(f, {}, 8787);
+// One video halfway through its posts, with a failure, and one for later today
+await w.call('login', { password: PASSWORD });
+const MIN = 60_000, first = Math.ceil(Date.now() / MIN + 16) * MIN;
+f.behave['Caption number 3 for this version in GTA 6! 🤯\n\n#gta6'] = { processingError: true };
+const send = async (name: string, at: number, gap: number, caption?: string) => {
+  const r = await w.call('schedule', { folderId: loose, startAt: toSpain(at), gapMinutes: gap, caption, items: f.files.filter(x => x.name.startsWith(`${name} `) && x.name.endsWith('.mp4')).map(x => ({ fileId: x.id })) });
+  if (r.status !== 200) console.error(r.data);
+};
+await send('FOCUS MODE', first, 1);
+await send('BP ROLLS', first + 240 * MIN, 1, 'BULLETPROOF Rolls Royce in GTA 6!');
+for (const text of ['Bugatti hidden at the docks\nOpen with the police chase', 'https://www.youtube.com/shorts/elBzwf9QbK0', 'https://www.instagram.com/reel/ABC123/ great hook, copy the first 3 seconds', 'https://www.tiktok.com/@someone/video/6718335390845095173']) await w.call('idea', { text });
+for (let t = first - 15 * MIN; t <= first + 7 * MIN; t += MIN) await w.tick(t);
 console.log(`Ready: ${w.url}/upload  password: ${PASSWORD}`);
 setInterval(() => w.tick(Date.now()).catch(e => console.error(e.message)), 20_000);

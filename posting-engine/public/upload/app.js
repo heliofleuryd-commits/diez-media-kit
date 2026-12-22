@@ -52,6 +52,11 @@ function toast(text) {
   toastTimer = setTimeout(() => $('toast').replaceChildren(), 6000);
 }
 
+// ---- The installed app ----
+const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let state = null;
+
 // ---- Dialog ----
 /** Runs onOk when confirmed; an error it throws is shown and keeps the dialog open. Without onOk there is just one button. */
 function ask({ text, body, ok = 'Close', time, onOk }) {
@@ -85,21 +90,48 @@ $('login').onsubmit = async e => {
   const btn = e.target.querySelector('button');
   btn.disabled = true;
   $('login-error').textContent = '';
-  try { await api('login', { password: e.target.password.value }); e.target.reset(); $('login').hidden = true; start(); }
+  const { username, password } = e.target;
+  try {
+    const res = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: username.value.trim(), password: password.value }) })
+      .catch(() => { throw new Error('No connection to the server.'); });
+    if (res.status === 404) await api('login', { password: password.value }); // Only on this computer, without the diez.gg site
+    else if (!res.ok) throw new Error(res.status === 401 ? 'Wrong username or password.' : 'The login is not working right now. Try again in a minute.');
+    e.target.reset(); $('login').hidden = true; await start();
+  }
   catch (err) { $('login-error').textContent = err.message; }
   finally { btn.disabled = false; }
 };
 
-// ---- Tabs ----
-const TABS = ['reels', 'queue', 'log'], PANELS = { reels: 'reels', queue: 'queue-panel', log: 'log-panel' };
-function showTab(name) {
+// ---- Where you are: #home, #reels, #reels=caption, #queue, #log, #video=ID. In the address, so swiping back works. ----
+const TABS = ['home', 'reels', 'ideas', 'log'], PANELS = { home: 'home', reels: 'reels', ideas: 'ideas', log: 'log-panel', queue: 'queue-panel' }; // The queue has its own button at the top
+const phone = matchMedia('(max-width: 680px)');
+const here = () => { const [name, arg] = location.hash.slice(1).split('='); return { name: PANELS[name] || (name === 'video' && arg) ? name : phone.matches || inApp ? 'home' : 'reels', arg }; };
+const scrolls = {};
+let at = '', from = 'home', tab = 'home'; // from: the tab a video was opened from. tab: the last one that wasn't the queue
+function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
+function route() {
+  const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
+  const key = `${name}=${arg ?? ''}`, moved = key !== at;
+  if (moved) scrolls[at] = scrollY;
+  if (name !== 'video') from = name;
+  if (TABS.includes(name)) tab = name;
+  for (const t in PANELS) $(PANELS[t]).hidden = t !== name;
+  $('tab-queue').setAttribute('aria-pressed', String((name === 'video' ? from : name) === 'queue'));
   for (const t of TABS) {
-    $(`tab-${t}`).setAttribute('aria-selected', String(t === name));
-    $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
-    $(PANELS[t]).hidden = t !== name;
+    const on = t === (name === 'video' ? from : name);
+    $(`tab-${t}`).setAttribute('aria-selected', String(on));
+    $(`tab-${t}`).tabIndex = on ? 0 : -1;
   }
+  $('video').hidden = name !== 'video';
+  document.body.classList.toggle('step2', step2);
+  if (name === 'video') renderVideo(arg);
+  if (name === 'log') seenNews();
+  if (name === 'ideas' && moved) loadIdeas();
   renderJump();
+  if (moved) { at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0); }
 }
+addEventListener('hashchange', route);
+$('tab-queue').onclick = () => showTab(here().name === 'queue' ? tab : 'queue'); // Again: back to where you were
 for (const t of TABS) {
   $(`tab-${t}`).onclick = () => showTab(t);
   $(`tab-${t}`).onkeydown = e => {
@@ -109,7 +141,6 @@ for (const t of TABS) {
 }
 
 // ---- Connections ----
-let state = null;
 let meta = null; // { page, instagram }, { error }, or null while checking
 let drive = null; // { at } when the last read worked, or { error }
 
@@ -375,18 +406,19 @@ const timing = () => document.querySelector('[name=timing]:checked').value;
 
 function renderJump() {
   const n = chosen().length;
-  $('jump').hidden = !n || $('reels').hidden;
+  $('jump').hidden = !n || $('reels').hidden || document.body.classList.contains('step2');
   $('jump').textContent = `${plural(n, 'reel')} selected. Set caption and time`;
 }
 new IntersectionObserver(([e]) => { $('jump').classList.toggle('there', e.isIntersecting); }, { rootMargin: '0px 0px -35% 0px' }).observe($('composer'));
-$('jump').onclick = () => $('composer').scrollIntoView({ behavior: 'smooth' });
+$('jump').onclick = () => phone.matches ? showTab('reels=caption') : $('composer').scrollIntoView({ behavior: 'smooth' });
+$('c-back').onclick = () => showTab('reels');
 
 function renderComposer() {
   const list = chosen(), base = list[0]?.base;
   renderJump();
   $('composer-empty').hidden = list.length > 0;
   $('form').hidden = !list.length;
-  if (!list.length) { composing = undefined; return; }
+  if (!list.length) { composing = undefined; if (here().arg === 'caption') showTab('reels'); return; }
 
   list.sort((a, b) => (a.version ?? 999) - (b.version ?? 999));
   const kit = view.kits[base], box = $('caption');
@@ -541,9 +573,12 @@ function postRow(p) {
 let lastState = '';
 async function refresh() {
   const s = await api('state');
+  if (state && s.build !== state.build && !document.hidden && !picks.size && !document.querySelector('dialog[open]')) return location.reload(); // A newer version of the app is out
+  tick();
   const same = JSON.stringify({ ...s, now: 0 });
   if (same === lastState) return; // Keeps focus and scroll where they are
   lastState = same; state = s;
+  $('loading')?.remove();
   if (s.driveError) drive = { error: s.driveError };
   renderConns();
 
@@ -556,15 +591,16 @@ async function refresh() {
     s.dry && h('div', { class: 'banner' }, h('p', {}, 'Practice mode: you can schedule, but nothing is sent to Instagram, Facebook or YouTube.')),
   ].filter(Boolean));
 
-  const groups = new Map();
-  for (const p of s.posts) groups.set(p.batch_id, [...(groups.get(p.batch_id) ?? []), p]);
+  const groups = byVideo();
+  renderHome(); renderNews();
+  if (here().name === 'video') renderVideo(here().arg);
   // Newest first, for the videos and for the posts inside each one. A post without a time yet (Facebook, YouTube) comes after the rest, so it is the newest.
   const time = p => p.published_at ?? p.due_at ?? Infinity, last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
   const sorted = [...groups.values()].map(g => [...g].reverse().sort((a, b) => (time(a) === time(b) ? 0 : time(b) - time(a)))).sort((a, b) => last(b) - last(a)), left = s.posts.filter(p => OPEN.includes(p.status)).length;
   $('queue-count').hidden = !left;
   $('queue-count').textContent = left;
   $('queue').replaceChildren(...(sorted.length ? sorted.map(g => h('div', { class: 'group' },
-    h('div', { class: 'head' }, h('h2', {}, g[0].video_name),
+    h('div', { class: 'head' }, h('h2', {}, h('a', { href: `#video=${g[0].batch_id}` }, g[0].video_name)),
       g.filter(p => OPEN.includes(p.status)).length > 1 && h('button', { class: 'btn small', onclick: () => ask({
         text: `Cancel everything left for ${g[0].video_name}?`, ok: 'Cancel all',
         onOk: async () => { await api('cancel-batch', { id: g[0].batch_id }); await refresh(); },
@@ -580,6 +616,262 @@ async function refresh() {
     : [h('li', {}, 'Nothing has happened yet.')]));
 }
 
+const byVideo = () => { const m = new Map(); for (const p of state.posts) m.set(p.batch_id, [...(m.get(p.batch_id) ?? []), p]); return m; };
+
+// ---- Home: is everything fine, what is next, what needs you ----
+const FAILED = ['failed', 'blocked'], ON_WAY = ['scheduled', 'preparing', 'ready', 'publishing'];
+const timeOnly = spain({ hour: '2-digit', minute: '2-digit' }), dayOnly = spain({ weekday: 'short', day: 'numeric', month: 'short' });
+const soon = ms => toInput(ms).slice(0, 10) === toInput(Date.now()).slice(0, 10) ? timeOnly.format(ms) : `${dayOnly.format(ms)} ${timeOnly.format(ms)}`;
+const ver = p => p.version ? `Version ${p.version}` : p.file_name.replace(/\.[^.]+$/, '');
+function until(ms) {
+  const m = Math.ceil((ms - Date.now()) / 60_000);
+  return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 1440 ? `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `in ${plural(Math.round(m / 1440), 'day')}`;
+}
+function tick() { for (const el of document.querySelectorAll('[data-until]')) el.textContent = until(Number(el.dataset.until)); }
+
+const hidden = new Set(JSON.parse(localStorage.getItem('dismissed') ?? '[]'));
+/** Failed, and nothing took its place since. */
+const needsYou = () => state.posts.filter(p => FAILED.includes(p.status) && !hidden.has(`${p.id} ${p.due_at}`)
+  && !state.posts.some(o => o !== p && o.platform === p.platform && (p.platform === 'instagram' ? o.file_name === p.file_name : o.batch_id === p.batch_id) && [...ON_WAY, 'posted'].includes(o.status)));
+
+/** One line per platform: "Instagram 5 of 12". */
+function platformLine(g, platform) {
+  const all = g.filter(p => p.platform === platform && !['cancelled', 'skipped'].includes(p.status));
+  if (!all.length) return false;
+  const live = all.filter(p => p.status === 'posted').length, bad = all.filter(p => FAILED.includes(p.status)).length;
+  const [tone, text] = bad ? ['bad', all.length > 1 ? `${live} of ${all.length}, ${bad} failed` : 'failed'] : live === all.length ? ['good', all.length > 1 ? `${live} live` : 'live'] : ['', all.length > 1 ? `${live} of ${all.length}` : all[0].status === 'waiting' ? 'waits for the best' : all[0].status === 'publishing' ? 'posting' : 'on its way'];
+  return h('span', { class: `chip ${tone}` }, h('b', {}, PLATFORM[platform]), ` ${text}`);
+}
+const order = g => g.filter(p => p.platform === 'instagram' && p.status !== 'cancelled').sort((a, b) => (a.due_at ?? 0) - (b.due_at ?? 0));
+function progress(g) {
+  const ig = order(g), n = ig.filter(p => p.status === 'posted').length;
+  return ig.length > 0 && h('div', { class: 'steps', role: 'img', 'aria-label': `${n} of ${ig.length} live on Instagram` }, ig.map(p => h('i', { class: p.status === 'posted' ? 'good' : FAILED.includes(p.status) ? 'bad' : p.status === 'publishing' ? 'now' : '' })));
+}
+function headline(g) {
+  const next = g.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
+  if (next) return next.due_at > Date.now() ? [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} at ${soon(next.due_at)}`] : [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} is going out now`];
+  const last = Math.max(...g.map(p => p.published_at ?? 0));
+  if (g.some(p => p.status === 'waiting') && last) return [`The best one goes on at ${soon(last + 3_600_000)}`];
+  return [last ? `Done at ${soon(last)}` : g.every(p => ['cancelled', 'skipped'].includes(p.status)) ? 'Cancelled' : 'Nothing went out'];
+}
+const face = g => { const t = order(g).find(p => p.thumb)?.thumb ?? g.find(p => p.thumb)?.thumb; return t ? picture(thumbUrl(t)) : h('span', { class: 'pic' }, icon('film')); };
+const videoLink = g => h('a', { class: 'card vid', href: `#video=${g[0].batch_id}` }, face(g),
+  h('div', {}, h('h3', {}, g[0].video_name), h('p', { class: 'dim num' }, headline(g)), progress(g), h('div', { class: 'chips' }, Object.keys(PLATFORM).map(p => platformLine(g, p)))), icon('next'));
+
+function renderHome() {
+  const groups = [...byVideo().values()], bad = needsYou(), last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
+  const next = state.posts.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
+  const going = groups.filter(g => g.some(p => OPEN.includes(p.status) || p.status === 'publishing')).sort((a, b) => Math.min(...a.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)) - Math.min(...b.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)));
+  const done = groups.filter(g => !going.includes(g) && g.some(p => p.status === 'posted' || FAILED.includes(p.status))).sort((a, b) => last(b) - last(a));
+  const live = state.posts.filter(p => p.status === 'posted' && p.published_at > Date.now() - 86_400_000).length;
+
+  const hero = state.paused ? h('div', { class: 'hero bad' }, h('p', {}, 'Posting has stopped'), h('h2', {}, 'Nothing goes out until this is fixed'), h('small', {}, state.paused))
+    : bad.length ? h('div', { class: 'hero bad' }, h('p', {}, 'Needs you'), h('h2', {}, bad.length === 1 ? '1 post didn\'t go out' : `${bad.length} posts didn't go out`), h('small', {}, next ? `The rest carries on. Next at ${soon(next.due_at)}.` : 'See why below, and try again with one tap.'))
+    : next ? h('div', { class: 'hero' }, h('p', {}, 'Next up'), h('h2', {}, next.video_name), h('small', { class: 'num' }, `${ver(next)} on ${PLATFORM[next.platform]}, ${soon(next.due_at)} `, h('b', { 'data-until': next.due_at }, until(next.due_at))))
+    : going.length ? h('div', { class: 'hero' }, h('p', {}, 'Picking the best one'), h('h2', {}, going[0][0].video_name), h('small', {}, headline(going[0])))
+    : h('div', { class: 'hero calm' }, h('p', {}, 'All quiet'), h('h2', {}, live ? `${plural(live, 'post')} live in the last 24 hours` : 'Nothing is scheduled'), h('small', {}, live ? 'Everything went out. Nothing else is scheduled.' : 'Pick some reels and they show up here.'));
+  $('home').replaceChildren(...[
+    hero, setupCard(),
+    bad.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Didn\'t go out'), h('ul', { class: 'card fails' }, bad.map(p => h('li', {}, icon('alert'),
+      h('div', {}, h('h3', {}, `${p.video_name}, ${ver(p).toLowerCase()}`), h('p', { class: 'dim' }, `${PLATFORM[p.platform]}, ${when(p.due_at)}`), h('p', {}, p.error),
+        h('div', { class: 'acts' }, h('button', { class: 'btn small primary', onclick: () => retry(p) }, 'Try again'),
+          h('button', { class: 'btn small', onclick: () => { hidden.add(`${p.id} ${p.due_at}`); localStorage.setItem('dismissed', JSON.stringify([...hidden].slice(-200))); renderHome(); } }, 'Dismiss'))))))),
+    going.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'On the way'), going.map(videoLink)),
+    done.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Done in the last 3 days'), done.map(videoLink)),
+    h('button', { class: `btn big ${going.length ? '' : 'primary'}`, onclick: () => showTab('reels') }, 'Schedule reels'),
+  ].filter(Boolean));
+}
+const retry = p => ask({
+  text: `${p.file_name} on ${PLATFORM[p.platform]}`, ok: 'Try again then', time: toInput(Date.now() + 20 * 60_000),
+  onOk: async t => { await api('retime', { id: p.id, at: t }); await refresh(); toast(`Trying again at ${t.slice(11)}.`); },
+});
+
+/** The version doing best on Instagram right now. Facebook and YouTube got the best one of an hour after posting, which can be another. */
+function best(ig) {
+  const live = ig.filter(p => p.status === 'posted'), by = live.some(p => p.views != null) ? 'views' : 'likes';
+  const top = [...live].sort((x, y) => (y[by] ?? 0) - (x[by] ?? 0))[0];
+  return live.length > 1 && top[by] > 0 ? top : null;
+}
+const score = p => p.views != null ? `${p.views.toLocaleString('en-GB')} views` : p.likes != null ? `${p.likes.toLocaleString('en-GB')} likes and comments` : '';
+/** The Facebook and YouTube posts of this same version. */
+const twins = (g, p) => g.filter(o => o.platform !== 'instagram' && o.file_name === p.file_name && !['waiting', 'cancelled', 'skipped'].includes(o.status));
+
+/** #video=ID: the versions in short. #video=ID/POST: one version. This is what a notification opens. */
+function renderVideo(arg) {
+  const [id, post] = arg.split('/'), g = state ? byVideo().get(id) : null;
+  const back = { home: 'Home', queue: 'Queue', log: 'Updates', reels: 'Reels', ideas: 'Ideas' }[from], name = g?.[0].video_name ?? 'Video';
+  const trail = (...steps) => h('nav', { class: 'trail', 'aria-label': 'You are here' }, h('button', { class: 'link', onclick: () => showTab(from) }, back),
+    steps.flatMap((t, i) => [icon('next'), i < steps.length - 1 ? h('button', { class: 'link', onclick: () => showTab(`video=${id}`) }, t) : h('span', { 'aria-current': 'page' }, t)]));
+  if (!g) return $('video').replaceChildren(trail(name), h('div', { class: 'card empty' }, state ? 'This video is older than 3 days, so it is no longer in the list.' : 'Loading…'));
+  const ig = g.filter(p => p.platform === 'instagram').sort((x, y) => (x.version ?? 0) - (y.version ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
+
+  const one = g.find(p => p.id === post);
+  if (one) {
+    const all = [one, ...twins(g, one)];
+    return $('video').replaceChildren(...[
+      trail(name, ver(one)),
+      h('div', { class: 'card one' }, one.thumb ? picture(thumbUrl(one.thumb)) : h('span', { class: 'pic' }, icon('film')),
+        h('h2', {}, ver(one)), one === top && h('span', { class: 'chip best' }, 'Best on Instagram'), score(one) && h('p', { class: 'dim num' }, score(one)),
+        all.filter(p => p.permalink).map(p => h('a', { class: `btn big ${p === one ? 'primary' : ''}`, href: p.permalink, target: '_blank', rel: 'noreferrer' }, `Open on ${PLATFORM[p.platform]}`))),
+      h('ul', { class: 'card list' }, all.map(postRow))].filter(Boolean));
+  }
+
+  const row = p => {
+    const [label, tone] = STATUS[p.status], went = twins(g, p);
+    return h('li', {}, h('a', { class: `ver ${p === top ? 'lead' : ''}`, href: `#video=${id}/${p.id}` }, p.thumb ? picture(thumbUrl(p.thumb)) : h('span', { class: 'pic' }, icon('film')),
+      h('div', {}, h('h3', {}, ver(p)), h('p', { class: 'dim num' }, p.status === 'posted' ? score(p) || `Live since ${soon(p.published_at)}` : [h('span', { class: `status ${tone}` }, label), ON_WAY.includes(p.status) && p.due_at ? `, ${soon(p.due_at)}` : ''])),
+      h('div', { class: 'chips' }, p === top && h('span', { class: 'chip best' }, 'Best'), went.map(o => h('span', { class: `chip ${o.status === 'posted' ? 'good' : FAILED.includes(o.status) ? 'bad' : ''}` }, PLATFORM[o.platform]))), icon('next')));
+  };
+  const shown = new Set(ig.flatMap(p => twins(g, p))), rest = g.filter(p => p.platform !== 'instagram' && !shown.has(p) && !['cancelled', 'skipped'].includes(p.status)), left = g.filter(p => OPEN.includes(p.status));
+  $('video').replaceChildren(...[
+    trail(name),
+    h('button', { class: 'card vid open-vid', 'aria-label': `Close ${name}`, onclick: () => showTab(from) }, face(g), h('div', {}, h('h2', {}, name), h('p', { class: 'dim num' }, headline(g)), progress(g)), icon('down')),
+    ig.length > 0 && h('ul', { class: 'card vers' }, [top, ...ig.filter(p => p !== top)].filter(Boolean).map(row)),
+    rest.length > 0 && h('ul', { class: 'card list' }, rest.map(postRow)),
+    left.length > 1 && h('button', { class: 'btn', onclick: () => ask({ text: `Cancel everything left for ${name}?`, ok: 'Cancel all', onOk: async () => { await api('cancel-batch', { id }); await refresh(); } }) }, 'Cancel everything left'),
+  ].filter(Boolean));
+}
+
+// ---- Ideas ----
+let ideas = null, show = 'All'; // ideas: { link, ideas }
+async function loadIdeas() {
+  try { ideas = await api('ideas'); renderIdeas(); }
+  catch (err) { if (!ideas) $('idea-list').replaceChildren(h('li', { class: 'empty' }, err.message)); }
+}
+const change = async b => { await api('idea-change', b); await loadIdeas(); };
+$('idea-form').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.submitter ?? e.target.querySelector('.primary');
+  btn.disabled = true;
+  try {
+    const r = await api('idea', { text: $('idea-text').value });
+    $('idea-text').value = ''; show = 'All';
+    await loadIdeas(); toast(r.again ? 'You already had this one. It is back at the top.' : 'Saved.');
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; }
+};
+$('idea-paste').onclick = async () => {
+  try { $('idea-text').value = await navigator.clipboard.readText(); } catch { $('idea-text').focus(); return toast('Hold in the box and tap Paste.'); }
+  if ($('idea-text').value.trim()) $('idea-form').requestSubmit(); else toast('Nothing is copied yet.');
+};
+function editIdea(i) {
+  const note = h('textarea', { rows: 5, maxlength: 5000, 'aria-label': 'Note' });
+  note.value = i.note;
+  ask({ ok: 'Save', onOk: () => change({ id: i.id, note: note.value }), body: [h('p', {}, i.title ?? (i.link ? `${i.source} video` : 'Your note')), note,
+    h('button', { type: 'button', class: 'link bad', onclick: () => ask({ text: 'Delete this idea? It can\'t be brought back.', ok: 'Delete', onOk: async () => { await api('idea-delete', { id: i.id }); await loadIdeas(); toast('Deleted.'); } }) }, 'Delete idea')] });
+}
+function ideaRow(i) {
+  const lines = i.note.split('\n'), title = i.title ?? (i.link ? (i.source === 'Link' ? new URL(i.link).hostname.replace(/^www\./, '') : `${i.source} video`) : lines[0]), note = i.link ? i.note : lines.slice(1).join(' ').trim();
+  const inside = [i.cover ? picture(`/upload/api/idea-cover?id=${i.id}`) : h('span', { class: 'pic' }, icon(i.link ? 'film' : 'pen')),
+    h('div', {}, h('h3', {}, title), note && h('p', { class: 'idea-note' }, note), h('p', { class: 'dim num' }, [i.source, i.author, dayOnly.format(i.at)].filter(Boolean).join(', ')))];
+  return h('li', { class: `idea ${i.done_at ? 'done' : ''}` },
+    i.link ? h('a', { class: 'ver', href: i.link, target: '_blank', rel: 'noreferrer' }, inside) : h('button', { class: 'ver', onclick: () => editIdea(i) }, inside),
+    h('button', { class: 'round', 'aria-label': `Note for ${title}`, title: 'Note', onclick: () => editIdea(i) }, icon('pen')),
+    h('button', { class: 'round tick', 'aria-pressed': String(Boolean(i.done_at)), 'aria-label': `Used: ${title}`, title: 'Used', onclick: () => change({ id: i.id, done: !i.done_at }).then(() => toast(i.done_at ? 'Back in your ideas.' : 'Moved to Used.'), err => toast(err.message)) }, icon('check')));
+}
+function renderIdeas() {
+  const all = ideas.ideas, todo = all.filter(i => !i.done_at), used = all.length - todo.length, has = s => todo.some(i => i.source === s);
+  const kinds = ['All', ...['Instagram', 'TikTok', 'YouTube', 'Link', 'Note'].filter(has), ...(used ? ['Used'] : [])];
+  if (!kinds.includes(show)) show = 'All';
+  $('idea-filter').replaceChildren(...(kinds.length > 2 || used ? kinds : []).map(k => h('button', { type: 'button', 'aria-pressed': String(k === show), onclick: () => { show = k; renderIdeas(); } }, { Link: 'Links', Note: 'Notes' }[k] ?? k)));
+  const list = show === 'Used' ? all.filter(i => i.done_at) : todo.filter(i => show === 'All' || i.source === show);
+  $('idea-list').replaceChildren(...(list.length ? list.map(ideaRow) : [h('li', { class: 'empty' }, 'No ideas yet. Share a reel to Diez Studio, or write one above.')]));
+  const works = all.some(i => i.shared), steps = $('idea-share').firstChild;
+  if (steps?.dataset.works === String(works)) return; // Leave it open while following the steps
+  $('idea-share').replaceChildren(h('details', { class: 'card tech', 'data-works': String(works), open: !works && isIphone },
+    h('summary', {}, works ? 'Sharing from other apps is on' : 'Share straight from Instagram and TikTok'),
+    h('ol', { class: 'how' },
+      h('li', {}, h('button', { type: 'button', class: 'btn small primary', onclick: async () => { try { await navigator.clipboard.writeText(ideas.link); toast('Copied. Now open the Shortcuts app.'); } catch { ask({ body: [h('p', {}, 'Copy this link:'), h('p', { class: 'wrap' }, ideas.link)] }); } } }, 'Copy your share link')),
+      h('li', {}, 'Open the Shortcuts app and tap +'),
+      h('li', {}, 'Search for "Get Contents of URL" and add it'),
+      h('li', {}, 'Tap the i at the bottom, turn on "Show in Share Sheet", tap Done'),
+      h('li', {}, 'Tap the blue URL box and paste. Right after it, pick "Shortcut Input" above the keyboard'),
+      h('li', {}, 'Tap the name at the top, rename it to Diez Studio, tap Done')),
+    h('p', { class: 'dim' }, 'Then in Instagram, TikTok or YouTube: Share, More, Diez Studio. Keep the link to yourself: anyone who has it can add ideas.')));
+}
+
+// ---- Updates: the same notices the phone gets ----
+const lastSeen = () => Number(localStorage.getItem('seen') ?? 0);
+function seenNews() {
+  if (!state) return;
+  localStorage.setItem('seen', String(state.notices[0]?.id ?? 0));
+  $('news-count').hidden = true;
+  navigator.clearAppBadge?.().catch(() => {});
+}
+function renderNews() {
+  const fresh = state.notices.filter(n => n.id > lastSeen() && n.kind !== 'live').length;
+  $('news-count').hidden = !fresh; $('news-count').textContent = fresh;
+  $('news').replaceChildren(...(state.notices.length ? state.notices.map(n => h('li', {}, h(n.batch_id ? 'a' : 'div', { class: `note ${n.kind}`, href: n.batch_id && `#video=${n.batch_id}` },
+    h('span', { class: 'mark' }, icon(n.kind === 'bad' ? 'alert' : n.kind === 'report' ? 'calendar' : 'check')), h('div', {}, h('h3', {}, n.title), h('p', {}, n.body), h('time', { class: 'dim num' }, when(n.at))))))
+    : [h('li', { class: 'empty' }, 'What goes live, what fails and the report of each video show up here.')]));
+  if (here().name === 'log') seenNews();
+}
+
+// ---- Notifications on this phone ----
+let worker = null, sub = null, pushInfo = null; // pushInfo: { key, live, devices }
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const bytes = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+const keyOf = s => btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey ?? []))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const pushOn = () => Boolean(sub && pushInfo?.devices.some(d => d.endpoint === sub.endpoint));
+async function startPhone() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.onmessage = e => { if (e.data?.go) { showTab(e.data.go.slice(1)); refresh().catch(() => {}); } };
+    worker = await navigator.serviceWorker.register('/upload/sw.js', { scope: '/upload' }).catch(() => null);
+  }
+  if (inApp) api('remember', {}).catch(() => {}); // Stay logged in, counted again from today
+  pushInfo = await api('push').catch(() => null);
+  if (worker && canPush && pushInfo) {
+    sub = await worker.pushManager.getSubscription().catch(() => null);
+    if (sub && Notification.permission === 'granted' && (!pushOn() || keyOf(sub) !== pushInfo.key)) await signUp().catch(() => { sub = null; }); // The address or the key changed
+  }
+  renderPhone(); renderHome();
+}
+async function signUp() {
+  if (sub && keyOf(sub) !== pushInfo.key) { await sub.unsubscribe(); sub = null; }
+  sub ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pushInfo.key) });
+  const j = sub.toJSON();
+  await api('push-on', { endpoint: j.endpoint, ...j.keys, name: isIphone ? 'iPhone' : 'This computer' });
+  pushInfo = await api('push');
+}
+async function turnOn(e) {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    if (await Notification.requestPermission() !== 'granted') throw new Error(isIphone ? 'Notifications are blocked. Open iPhone Settings, Notifications, Diez Studio, and allow them.' : 'Notifications are blocked for this site in your browser.');
+    worker ??= await navigator.serviceWorker.register('/upload/sw.js', { scope: '/upload' });
+    await new Promise(ok => { const w = worker.installing ?? worker.waiting; if (worker.active || !w) ok(); else w.onstatechange = () => w.state === 'activated' && ok(); });
+    await signUp();
+    await api('push-test', { endpoint: sub.endpoint });
+    toast('Notifications are on. A test is on its way.');
+  } catch (err) { ask({ text: err.message }); }
+  finally { btn.disabled = false; renderPhone(); renderHome(); }
+}
+/** On Home until the phone is set up: first install, then notifications. */
+function setupCard() {
+  if (!pushInfo || pushOn()) return false;
+  if (isIphone && !inApp) return h('div', { class: 'card setup' }, h('h2', {}, 'Put this on your home screen'), h('ol', {},
+    h('li', {}, 'Tap ', icon('share'), ' Share in Safari'), h('li', {}, 'Choose "Add to Home Screen", then Add'), h('li', {}, 'Open Diez Studio from your home screen and log in once')));
+  if (!canPush || !(inApp || phone.matches)) return false;
+  return h('div', { class: 'card setup' }, h('h2', {}, 'Turn on notifications'), h('p', { class: 'dim' }, 'Hear when a post goes live, when one fails, and get a report when a video is done.'), h('button', { class: 'btn primary big', onclick: turnOn }, 'Turn on'));
+}
+function renderPhone() {
+  if (!pushInfo) return $('phone').replaceChildren();
+  const on = pushOn();
+  $('phone').replaceChildren(...[!on && setupCard(), h('details', { class: 'card tech' }, h('summary', {}, `Notifications ${on ? 'are on' : pushInfo.devices.length ? `are on for ${pushInfo.devices.map(d => d.name).join(', ')}` : 'are off'}`),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: pushInfo.live, onchange: async e => {
+      try { await api('push-live', { on: e.target.checked }); pushInfo.live = e.target.checked; toast(pushInfo.live ? 'You hear about every live post.' : 'Only failures and reports from now on.'); } catch (err) { e.target.checked = pushInfo.live; toast(err.message); }
+    } }), h('span', {}, 'Every post that goes live. Failures and reports always come.')),
+    h('div', { class: 'acts' }, on && h('button', { class: 'btn small', onclick: () => api('push-test', { endpoint: sub.endpoint }).then(() => toast('A test is on its way.'), err => toast(err.message)) }, 'Send a test'),
+      on ? h('button', { class: 'btn small', onclick: turnOff }, 'Turn off here') : canPush && (!isIphone || inApp) && h('button', { class: 'btn small', onclick: turnOn }, 'Turn on here'),
+      h('button', { class: 'btn small', onclick: () => ask({ text: 'Log out here? Notifications on this device stop too.', ok: 'Log out', onOk: async () => { if (on) await turnOff(); await api('logout', {}); await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {}); location.reload(); } }) }, 'Log out')))].filter(Boolean));
+}
+async function turnOff() {
+  try { await api('push-off', { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; pushInfo = await api('push'); toast('Notifications are off on this device.'); }
+  catch (err) { toast(err.message); }
+  renderPhone(); renderHome();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) { refresh().catch(() => {}); if (here().name === 'ideas') loadIdeas(); } });
+
 async function loadRoot() {
   try { path = (await api('root')).path; }
   catch (err) { drive = { error: err.message }; renderConns(); $('folder').replaceChildren(h('div', { class: 'card empty bad' }, err.message)); return; }
@@ -589,8 +881,10 @@ async function start() {
   try { await refresh(); } catch (err) { if (!$('login').hidden) return; $('banners').replaceChildren(h('div', { class: 'banner stop' }, err.message)); }
   $('login').hidden = true;
   $('app').hidden = false;
+  route();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 20_000);
-  await Promise.all([loadRoot(), checkConns()]);
+  if (inApp) document.body.classList.add('app');
+  await Promise.all([loadRoot(), checkConns(), startPhone()]);
 }
 start();

@@ -1,0 +1,180 @@
+// What Diez hears about on the phone: every post that goes live, everything that fails, and a report once a video's posts should all be out.
+import { DAY, FB_DELAY, HOUR, Lock, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
+import { UserError } from './schedule.ts';
+import { goodDevice, push, pushKeys, type Device } from './push.ts';
+import { stem } from './rules.ts';
+import { toSpain } from './time.ts';
+
+/** The report goes out this long after the last post was due. */
+export const REPORT_AFTER = 5 * MIN;
+/** Facebook and YouTube only start when the best version is picked, and an upload takes minutes: wait up to this long for them. */
+const REPORT_PATIENCE = 20 * MIN;
+const MAX_DEVICES = 3;
+/** Push requests in one run, so everything together stays under the free plan's 50. */
+const MAX_PUSHES = 6;
+
+const LABEL = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' };
+type Platform = PostRow['platform'];
+type Named = { version: number | null; file_name: string };
+const list = (a: string[]) => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
+const called = (p: Named) => p.version ? `Version ${p.version}` : stem(p.file_name);
+const versions = (ps: Named[]) => ps.length === 1 || ps.some(p => !p.version) ? list(ps.map(called)) : `Versions ${list(ps.map(p => String(p.version)))}`;
+const groupBy = <T>(all: T[], key: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of all) m.set(key(x), [...m.get(key(x)) ?? [], x]); return [...m.values()]; };
+
+interface Notice { kind: 'live' | 'bad' | 'report'; title: string; body: string; batch: string | null }
+interface Fresh extends Named { id: string; batch_id: string; platform: Platform; status: string; error: string | null; video_name: string; live: number; total: number }
+
+const FRESH = `
+  SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.status, p.error, b.video_name,
+    (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status = 'posted') AS live,
+    (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status NOT IN ('cancelled', 'skipped')) AS total
+  FROM posts p JOIN batches b ON b.id = p.batch_id
+  WHERE p.told IS NOT p.status AND p.status IN ('posted', 'failed', 'blocked') AND p.dry_run = ? ORDER BY p.due_at LIMIT 60`;
+
+function news(fresh: Fresh[]): Notice[] {
+  return groupBy(fresh, p => `${p.batch_id} ${p.platform} ${p.status === 'posted'} ${p.status === 'posted' ? '' : p.error}`).map(g => {
+    const [p] = g, on = LABEL[p.platform], count = p.total > 1 ? ` ${p.live} of ${p.total} are out.` : '';
+    return p.status === 'posted'
+      ? { kind: 'live', title: `Live on ${on}: ${p.video_name}`, body: `${versions(g)} just went live.${count}`, batch: p.batch_id }
+      : { kind: 'bad', title: `Failed on ${on}: ${p.video_name}`, body: `${versions(g)}: ${p.error ?? 'It did not go out.'}`, batch: p.batch_id };
+  });
+}
+
+interface Open { id: string; video_name: string; reported: number; ig: number; ig_due: number | null; waiting: number; other: number; other_due: number | null; other_busy: number }
+const BUSY = "('scheduled', 'preparing', 'ready', 'publishing')";
+const OPEN = `
+  SELECT b.id, b.video_name, b.reported,
+    SUM(p.platform = 'instagram' AND p.status <> 'cancelled') AS ig,
+    MAX(CASE WHEN p.platform = 'instagram' AND p.status <> 'cancelled' THEN p.due_at END) AS ig_due,
+    SUM(p.platform <> 'instagram' AND p.status = 'waiting') AS waiting,
+    SUM(p.platform <> 'instagram' AND p.status NOT IN ('waiting', 'cancelled', 'skipped')) AS other,
+    MAX(CASE WHEN p.platform <> 'instagram' AND p.status NOT IN ('cancelled', 'skipped') THEN p.due_at END) AS other_due,
+    SUM(p.platform <> 'instagram' AND p.status IN ${BUSY}) AS other_busy
+  FROM batches b INDEXED BY batches_open JOIN posts p ON p.batch_id = b.id WHERE b.reported < 2 AND b.dry_run = ? GROUP BY b.id`;
+
+type Row = Named & { platform: Platform; status: string; error: string | null; published_at: number | null };
+
+/** 5 minutes after the last Instagram post was due. */
+export function instagramReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
+  const ig = all.filter(p => p.platform === 'instagram' && p.status !== 'cancelled'), next = all.filter(p => p.platform !== 'instagram' && p.status === 'waiting');
+  const live = ig.filter(p => p.status === 'posted'), bad = ig.filter(p => ['failed', 'blocked'].includes(p.status)), open = ig.filter(p => !live.includes(p) && !bad.includes(p));
+  const last = Math.max(...live.map(p => p.published_at ?? 0));
+  return {
+    kind: 'report',
+    title: live.length === ig.length ? `${name}: ${ig.length > 1 ? `all ${ig.length} are` : 'it is'} live ✅` : bad.length ? `${name}: ${bad.length} of ${ig.length} failed ⚠️` : `${name}: ${live.length} of ${ig.length} live so far`,
+    body: [
+      live.length < ig.length ? `${live.length} of ${ig.length} are live on Instagram.` : 'Everything went out on Instagram.',
+      ...groupBy(bad, p => p.error ?? '').map(g => `${versions(g)} failed: ${g[0].error ?? 'no reason given'}`),
+      open.length > 0 && `${versions(open)} ${open.length > 1 ? 'are' : 'is'} still on the way.`,
+      next.length > 0 && live.length > 0 && !open.length && `The best one goes to ${list(next.map(p => LABEL[p.platform]))} at ${toSpain(last + FB_DELAY).slice(11)}.`,
+    ].filter(Boolean).join(' '),
+  };
+}
+
+/** When Facebook and YouTube should be done too. */
+export function finalReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
+  const other = all.filter(p => p.platform !== 'instagram' && !['cancelled', 'skipped'].includes(p.status));
+  const live = other.filter(p => p.status === 'posted'), bad = other.filter(p => ['failed', 'blocked'].includes(p.status)), open = other.filter(p => !live.includes(p) && !bad.includes(p));
+  return {
+    kind: 'report',
+    title: bad.length ? `${name}: ${list(bad.map(p => LABEL[p.platform]))} failed ⚠️` : open.length ? `${name}: ${list(open.map(p => LABEL[p.platform]))} is taking longer` : `${name}: all done ✅`,
+    body: [
+      live.length > 0 && `${called(live[0])} is live on ${list(live.map(p => LABEL[p.platform]))}.`,
+      ...bad.map(p => `${LABEL[p.platform]} failed: ${p.error ?? 'no reason given'}`),
+      open.length > 0 && `${list(open.map(p => LABEL[p.platform]))} is still working on it. You hear when it is live.`,
+    ].filter(Boolean).join(' '),
+  };
+}
+
+const PROBLEMS: Record<string, string> = { paused: 'Posting has stopped', drive_error: 'Google Drive needs you', youtube_error: 'YouTube needs you' };
+
+/** Runs every minute after the posts. First everything is written down, then sent, so nothing gets lost or told twice. */
+export async function notifyLane(run: Run) {
+  const dry = isDry(run.env) ? 1 : 0, { now } = run;
+  const [fresh, open, settings] = [
+    await run.all<Fresh>(FRESH, dry), await run.all<Open>(OPEN, dry),
+    new Map((await run.all<{ key: string; value: string }>(`SELECT key, value FROM settings WHERE value <> '' AND key IN ('told_problems', 'notify_live', ${Object.keys(PROBLEMS).map(k => `'${k}'`).join()})`)).map(s => [s.key, s.value])),
+  ];
+  const first = open.filter(b => b.reported === 0 && (!b.ig || b.ig_due! + REPORT_AFTER <= now));
+  const final = open.filter(b => b.reported === 1 && !b.waiting && (!b.other || (b.other_due! + REPORT_AFTER <= now && (!b.other_busy || b.other_due! + REPORT_PATIENCE <= now))));
+  const told = (settings.get('told_problems') ?? '').split(',').filter(Boolean), wrong = Object.keys(PROBLEMS).filter(k => settings.has(k));
+
+  if (fresh.length || first.length || final.length || wrong.join() !== told.join()) {
+    const lock = new Lock(run, 'notify', 2 * MIN);
+    if (!await lock.acquire()) return;
+    try {
+      const rows = first.length || final.length ? await run.all<Row & { batch_id: string }>(
+        'SELECT batch_id, platform, version, file_name, status, error, published_at FROM posts WHERE batch_id IN (SELECT value FROM json_each(?)) ORDER BY version, due_at', JSON.stringify([...first, ...final].map(b => b.id))) : [];
+      const of = (b: Open) => rows.filter(r => r.batch_id === b.id);
+      const notices: Notice[] = [
+        ...wrong.filter(k => !told.includes(k)).map(k => ({ kind: 'bad' as const, title: PROBLEMS[k], body: settings.get(k)!, batch: null })),
+        ...news(fresh),
+        ...first.filter(b => b.ig).map(b => ({ ...instagramReport(b.video_name, of(b)), batch: b.id })),
+        ...final.filter(b => b.other).map(b => ({ ...finalReport(b.video_name, of(b)), batch: b.id })),
+      ];
+      const quiet = settings.get('notify_live') === 'off';
+      await run.batch([
+        ...notices.map(n => run.stmt('INSERT INTO notices (at, kind, title, body, batch_id, sent_at) VALUES (?, ?, ?, ?, ?, ?)', now, n.kind, n.title, n.body.slice(0, 600), n.batch, n.kind === 'live' && quiet ? now : null)),
+        run.stmt("UPDATE posts SET told = j.value ->> 's' FROM json_each(?) j WHERE posts.id = j.value ->> 'id'", JSON.stringify(fresh.map(p => ({ id: p.id, s: p.status })))),
+        run.stmt('UPDATE batches SET reported = j.value ->> 1 FROM json_each(?) j WHERE batches.id = j.value ->> 0', JSON.stringify([...first.map(b => [b.id, b.ig ? 1 : 2]), ...final.map(b => [b.id, 2])])),
+        putSetting(run, 'told_problems', wrong.join()),
+      ]);
+    } finally { await lock.release(); }
+  }
+  await deliver(run);
+}
+
+async function deliver(run: Run) {
+  if (!await run.first('SELECT 1 FROM notices WHERE sent_at IS NULL AND at > ?', run.now - 2 * HOUR)) return;
+  const devices = await run.all<Device>('SELECT endpoint, p256dh, auth FROM devices ORDER BY created_at DESC LIMIT ?', MAX_DEVICES);
+  // Claimed before sending: two runs at once never send the same one. Problems go first.
+  const todo = await run.all<{ id: number; kind: string; title: string; body: string; batch_id: string | null; tries: number }>(
+    `UPDATE notices SET sent_at = ?1 WHERE id IN (SELECT id FROM notices WHERE sent_at IS NULL AND at > ?2 ORDER BY kind <> 'bad', id LIMIT ?3)
+     RETURNING id, kind, title, body, batch_id, tries`, run.now, run.now - 2 * HOUR, devices.length ? Math.floor(MAX_PUSHES / devices.length) : 50);
+  if (!devices.length || !todo.length) return;
+  const keys = await pushKeys(run), after: D1PreparedStatement[] = [];
+  for (const n of todo.sort((a, b) => a.id - b.id)) {
+    const message = { kind: n.kind, title: n.title, body: n.body, url: n.batch_id ? `/upload#video=${n.batch_id}` : '/upload#home', tag: n.kind === 'live' ? `live-${n.batch_id}` : `n${n.id}` };
+    const sent = await Promise.all(devices.map(d => push(run, keys, d, message)));
+    sent.forEach((r, i) => after.push(r.state === 'gone' ? run.stmt('DELETE FROM devices WHERE endpoint = ?', devices[i].endpoint)
+      : r.state === 'ok' ? run.stmt('UPDATE devices SET last_ok = ?, error = NULL WHERE endpoint = ?', run.now, devices[i].endpoint)
+      : run.stmt('UPDATE devices SET error = ? WHERE endpoint = ?', r.error!.slice(0, 300), devices[i].endpoint)));
+    if (sent.some(r => r.state === 'failed')) console.error('push:', sent.find(r => r.error)!.error);
+    if (sent.every(r => r.state === 'failed') && n.tries < 4) after.push(run.stmt('UPDATE notices SET sent_at = NULL, tries = tries + 1 WHERE id = ?', n.id));
+  }
+  await run.batch(after);
+}
+
+/** Something small, said once and not kept in the list. */
+export async function tellPhones(run: Run, message: object) {
+  const devices = await run.all<Device>('SELECT endpoint, p256dh, auth FROM devices ORDER BY created_at DESC LIMIT ?', MAX_DEVICES);
+  if (!devices.length) return;
+  const keys = await pushKeys(run);
+  await Promise.all(devices.map(d => push(run, keys, d, message)));
+}
+
+// ---- The app's side ----
+export async function pushState(run: Run) {
+  return {
+    key: (await pushKeys(run)).pub, live: await getSetting(run, 'notify_live') !== 'off',
+    devices: await run.all('SELECT endpoint, name, last_ok, error FROM devices ORDER BY created_at DESC'),
+  };
+}
+export async function addDevice(run: Run, d: Partial<Device>, name: unknown) {
+  if (!goodDevice(run, d)) throw new UserError('This phone\'s push address is not one we know. Update iOS and try again.');
+  await run.batch([
+    run.stmt(`INSERT INTO devices (endpoint, p256dh, auth, name, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, error = NULL`, d.endpoint, d.p256dh, d.auth, String(name ?? 'Phone').slice(0, 40), run.now),
+    run.stmt('DELETE FROM devices WHERE endpoint NOT IN (SELECT endpoint FROM devices ORDER BY created_at DESC LIMIT ?)', MAX_DEVICES),
+  ]);
+}
+export const removeDevice = (run: Run, endpoint: unknown) => run.exec('DELETE FROM devices WHERE endpoint = ?', String(endpoint));
+export async function testPush(run: Run, endpoint: unknown) {
+  const d = await run.first<Device>('SELECT endpoint, p256dh, auth FROM devices WHERE endpoint = ?', String(endpoint));
+  if (!d) throw new UserError('Turn notifications on first.');
+  const r = await push(run, await pushKeys(run), d, { kind: 'test', title: 'Notifications work ✅', body: 'You hear from me when a post goes live, when one fails, and when a video is done.', url: '/upload#home', tag: 'test' });
+  if (r.state === 'gone') await removeDevice(run, d.endpoint);
+  if (r.state !== 'ok') throw new UserError(`It could not be sent: ${r.error ?? 'this phone turned notifications off'}`);
+}
+export const setLive = (run: Run, on: boolean) => run.batch([putSetting(run, 'notify_live', on ? 'on' : 'off')]);
+export const recentNotices = (run: Run) => run.all('SELECT id, at, kind, title, body, batch_id FROM notices WHERE at > ? ORDER BY id DESC LIMIT 60', run.now - 7 * DAY);

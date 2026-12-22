@@ -5,11 +5,13 @@ import { MetaError, verifyAccounts } from './meta.ts';
 import { publishLane, youtubeLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
 import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/youtube.ts';
+import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
+import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
 import { cancelBatch, cancelPost, captionView, checkById, folderView, retime, schedule, state, toYoutube, UserError, youtubeAuto, type ScheduleInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 30, APP_DAYS = 365;
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
@@ -36,6 +38,12 @@ async function loggedIn(req: Request, env: Env) {
 const cookie = (req: Request, value: string, maxAge: number) =>
   `${COOKIE}=${value}; Path=/upload; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${new URL(req.url).hostname === 'localhost' ? '' : '; Secure'}`;
 
+/** The installed app stays logged in: a year, counted again from every time it is opened. Changing UPLOAD_PASSWORD logs every phone out. */
+async function session(req: Request, env: Env, days: number) {
+  const exp = String(Date.now() + days * 86_400_000);
+  return cookie(req, `${exp}.${await sign(env.UPLOAD_PASSWORD!, exp)}`, days * 86_400);
+}
+
 async function login(req: Request, run: Run) {
   const password = run.env.UPLOAD_PASSWORD ?? '';
   if (password.length < 12) throw new UserError('Set the UPLOAD_PASSWORD secret first (12 characters or more).');
@@ -46,8 +54,7 @@ async function login(req: Request, run: Run) {
     await run.batch([run.stmt('DELETE FROM login_fails WHERE at < ?', run.now - 86_400_000), run.stmt('INSERT INTO login_fails (at) VALUES (?)', run.now)]);
     throw new UserError('Wrong password.');
   }
-  const exp = String(Date.now() + SESSION_DAYS * 86_400_000);
-  return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, `${exp}.${await sign(password, exp)}`, SESSION_DAYS * 86_400) });
+  return json({ ok: true }, 200, { 'Set-Cookie': await session(req, run.env, SESSION_DAYS) });
 }
 
 async function api(req: Request, run: Run, path: string, url: URL): Promise<Response> {
@@ -60,6 +67,17 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
   const route = `${req.method} ${path}`;
   switch (route) {
     case 'POST logout': return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
+    case 'POST remember': return env.UPLOAD_PASSWORD ? json({ ok: true }, 200, { 'Set-Cookie': await session(req, env, APP_DAYS) }) : json({ ok: false });
+    case 'GET push': return json(await pushState(run));
+    case 'POST push-on': { const d = await req.json<Record<string, string>>(); await addDevice(run, d, d.name); return json({ ok: true }); }
+    case 'POST push-off': await removeDevice(run, (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
+    case 'POST push-test': await testPush(run, (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
+    case 'POST push-live': await setLive(run, (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
+    case 'GET ideas': return json(await listIdeas(run));
+    case 'GET idea-cover': return await ideaCover(run, url.searchParams.get('id') ?? '') ?? json({ error: 'No cover' }, 404);
+    case 'POST idea': return json(await addIdea(run, (await req.json<{ text: string }>()).text));
+    case 'POST idea-change': await changeIdea(run, await req.json()); return json({ ok: true });
+    case 'POST idea-delete': await deleteIdea(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
     case 'GET state': return json(await state(run));
     case 'GET root': return json({ path: await rootPath(run) });
     case 'GET folder': {
@@ -127,6 +145,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ error: 'Something broke on the server. Try again.' }, 500);
     }
   }
+  if (path.startsWith('/upload/save/')) {
+    try { return await saveShared(req, run, path.slice('/upload/save/'.length)); }
+    catch (e) { console.error('save', (e as Error).message); return new Response('That did not work. Try again.', { status: 500 }); }
+  }
   if (path === '/upload/oauth/google/start' || path === '/upload/oauth/youtube/start') {
     if (!await loggedIn(req, env)) return notice(env, 'Log in on the upload page first.', 401);
     try { return Response.redirect(await (path.includes('youtube') ? youtubeConnectUrl : connectUrl)(run), 302); } catch (e) { return notice(env, (e as Error).message, 400); }
@@ -151,13 +173,15 @@ export default {
   async scheduled(event, env) {
     const now = event.scheduledTime;
     // Separate lanes: slow Drive answers never delay a post
-    const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16), yt = new Run(env, now); // Together under the free plan's 50
+    const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16), yt = new Run(env, now), tell = new Run(env, now); // Together under the free plan's 50
     const results = await Promise.allSettled([publishLane(publish), filesLane(files), youtubeLane(yt)]);
-    const ext = publish.ext + files.ext + yt.ext;
-    if (ext) console.log(`run: ${ext} requests, ${publish.sql + files.sql + yt.sql} queries`);
+    // A YouTube upload can take minutes; the runs meanwhile tell what happened, and this one tells the rest
+    results.push(...await Promise.allSettled([notifyLane(tell)]));
+    const ext = publish.ext + files.ext + yt.ext + tell.ext;
+    if (ext) console.log(`run: ${ext} requests, ${publish.sql + files.sql + yt.sql + tell.sql} queries`);
     for (const r of results) if (r.status === 'rejected') console.error('lane failed:', (r.reason as Error)?.message);
     if (new Date(now).getUTCHours() === 4 && new Date(now).getUTCMinutes() === 0) {
-      await env.DB.prepare('DELETE FROM events WHERE at < ?').bind(now - 30 * 86_400_000).run();
+      await env.DB.batch(['events', 'notices'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE at < ?`).bind(now - 30 * 86_400_000)));
     }
     if (results.some(r => r.status === 'rejected')) throw new Error(`A lane failed${isDry(env) ? ' (dry run)' : ''}`);
   },

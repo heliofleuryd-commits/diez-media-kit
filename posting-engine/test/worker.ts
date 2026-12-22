@@ -22,7 +22,7 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
   const all = {
     DRY_RUN: 'false', WORKER_URL: url, SITE_URL: fakes.url, FB_PAGE_ID: 'PAGE', IG_USER_ID: 'IGUSER', YT_CHANNEL_ID: 'YTGAMING', YT_CHANNEL_NAME: 'DIEZ', UPLOAD_PASSWORD: PASSWORD, META_TOKEN: 'system-token',
     GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csecret', GOOGLE_REFRESH_TOKEN: 'r',
-    GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, ...vars,
+    GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, OEMBED_BASE: `${fakes.url}/oembed`, PUSH_BASE: `${fakes.url}/push/`, ...vars,
   };
   let log = '';
   const child = spawn(process.execPath, [wrangler, 'dev', '--port', String(port), '--persist-to', dir, '--inspector-port', String(await freePort()),

@@ -1,6 +1,7 @@
 import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
 import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile } from './drive.ts';
 import { randomToken } from './crypto.ts';
+import { recentNotices } from './notify.ts';
 import type { VideoInfo } from './mp4.ts';
 import { checkCaption, checkFacebook, checkInstagram, checkThumb, checkYoutube, parseVersion, peak24h, stem } from './rules.ts';
 import { parseSpain, peakTimes } from './time.ts';
@@ -252,7 +253,7 @@ export async function retime(run: Run, id: string, at: string) {
   let moved: D1Result[];
   try {
     moved = await run.batch([
-      run.stmt(`UPDATE posts SET due_at = ?, status = ?, remote_id = ?, create_tries = 0, publish_tries = 0, accepted = 0, next_check_at = NULL, error = NULL, note = NULL
+      run.stmt(`UPDATE posts SET due_at = ?, status = ?, remote_id = ?, create_tries = 0, publish_tries = 0, accepted = 0, next_check_at = NULL, error = NULL, note = NULL, told = NULL
         WHERE id = ? AND status = ?`, due, keep && p.remote_id ? 'preparing' : 'scheduled', keep ? p.remote_id : null, id, p.status),
       run.stmt("UPDATE assets SET status = 'pending', attempts = 0, error = NULL WHERE id IN (?, ?) AND status IN ('failed', 'deleted')", p.video_asset_id, p.thumb_asset_id),
     ]);
@@ -299,7 +300,8 @@ export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
-        b.video_name, b.folder_id FROM posts p JOIN batches b ON b.id = p.batch_id
+        b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb
+      FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 600`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),
@@ -312,7 +314,7 @@ export async function state(run: Run) {
   const yt = Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key IN ('youtube_channel', 'youtube_error', 'youtube_auto')")).map(s => [s.key, s.value]));
   const n = (p: string) => counts.find(c => c.platform === p)?.n ?? 0;
   return {
-    now: run.now, dry: Boolean(dry), paused, driveError, posts, events,
+    now: run.now, build: env.VERSION?.id ?? '', dry: Boolean(dry), paused, driveError, posts, events, notices: await recentNotices(run),
     drive: Boolean(google), canSave: Boolean(canSave), meta: Boolean(env.META_TOKEN),
     usage: { instagram: [n('instagram'), IG_LIMIT], facebook: [n('facebook'), FB_LIMIT], youtube: [n('youtube'), YT_LIMIT] },
     youtube: { channel: yt.youtube_channel ?? null, wanted: env.YT_CHANNEL_NAME, error: yt.youtube_error ?? null, auto: Boolean(yt.youtube_auto) },

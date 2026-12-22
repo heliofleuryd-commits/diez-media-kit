@@ -18,11 +18,15 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REFRESH_TOKEN?: string;
+  /** Which upload of the Worker is running, so an open app knows when to reload. */
+  VERSION?: { id: string };
   // Only set by the local tests, to point at fake servers
   GRAPH_BASE?: string;
   RUPLOAD_BASE?: string;
   GOOGLE_API_BASE?: string;
   GOOGLE_TOKEN_URL?: string;
+  PUSH_BASE?: string;
+  OEMBED_BASE?: string;
 }
 
 export const MIN = 60_000;

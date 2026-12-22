@@ -1,5 +1,5 @@
 // Stand-ins for Google Drive and Meta. Meta's fake really downloads the video from the Worker, like the real one.
-import { createHash } from 'node:crypto';
+import { createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -38,7 +38,35 @@ export interface Behaviour {
   fbFinish?: ('ok' | 'ok-but-hangs-up')[];
 }
 
+/** A phone with the app on it: reads its pushes the way iOS does, and refuses any that aren't sealed or signed right. */
+export class Phone {
+  private ecdh = createECDH('prime256v1');
+  private auth = randomBytes(16);
+  key = ''; // The server key it signed up with
+  answer = 201;
+  got: { at: number; kind: string; title: string; body: string; url: string; tag: string }[] = [];
+  readonly endpoint: string;
+  constructor(url: string, name: string) { this.endpoint = `${url}/push/${name}`; this.ecdh.generateKeys(); }
+  get subscription() { return { endpoint: this.endpoint, p256dh: this.ecdh.getPublicKey('base64url'), auth: this.auth.toString('base64url'), name: 'iPhone' }; }
+  receive(q: IncomingMessage, body: Buffer, now: number) {
+    const [, jwt, k] = q.headers.authorization!.match(/^vapid t=([\w.-]+), k=([\w-]+)$/)!, [h, c, sig] = jwt.split('.');
+    const raw = Buffer.from(k, 'base64url'), claims = JSON.parse(Buffer.from(c, 'base64url').toString());
+    const pub = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') } });
+    if (k !== this.key || !verify('sha256', Buffer.from(`${h}.${c}`), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url'))) throw new Error('push: wrong signature');
+    if (claims.aud !== new URL(this.endpoint).origin || claims.exp > Date.now() / 1000 + 86_400 || !/^(https?|mailto):/.test(claims.sub)) throw new Error('push: wrong claims');
+    if (q.headers['content-encoding'] !== 'aes128gcm' || !Number(q.headers.ttl)) throw new Error('push: wrong headers');
+    const salt = body.subarray(0, 16), theirs = body.subarray(21, 21 + body[20]), box = body.subarray(21 + body[20]);
+    const ikm = Buffer.from(hkdfSync('sha256', this.ecdh.computeSecret(theirs), this.auth, Buffer.concat([Buffer.from('WebPush: info\0'), this.ecdh.getPublicKey(), theirs]), 32));
+    const d = createDecipheriv('aes-128-gcm', Buffer.from(hkdfSync('sha256', ikm, salt, 'Content-Encoding: aes128gcm\0', 16)), Buffer.from(hkdfSync('sha256', ikm, salt, 'Content-Encoding: nonce\0', 12)));
+    d.setAuthTag(box.subarray(-16));
+    const text = Buffer.concat([d.update(box.subarray(0, -16)), d.final()]);
+    if (text.at(-1) !== 2) throw new Error('push: wrong padding');
+    this.got.push({ at: now, ...JSON.parse(text.subarray(0, -1).toString()) });
+  }
+}
+
 export class Fakes {
+  phones: Phone[] = [];
   now = Date.now();
   files: FakeFile[] = [];
   containers = new Map<string, Container>();
@@ -87,6 +115,18 @@ export class Fakes {
     const send = (j: unknown, status = 200) => { s.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(j)); };
     // The diez.gg site
     if (path === '/upload') return send({});
+    if (path === '/oembed') {
+      const about = new URL(q.url!, this.url).searchParams.get('url')!;
+      if (about.includes('gone')) return send({}, 404);
+      return send({ title: `About ${about}`, author_name: 'Someone', thumbnail_url: `${this.url}/idea.jpg` });
+    }
+    if (path === '/short') { s.writeHead(301, { Location: 'https://www.tiktok.com/@maker/video/gone9?_r=1' }); return void s.end(); }
+    if (path === '/idea.jpg') { s.writeHead(200, { 'Content-Type': 'image/jpeg' }); return void s.end(Buffer.from([0xff, 0xd8, 1, 2, 3])); }
+    if (path.startsWith('/push/')) {
+      const phone = this.phones.find(p => p.endpoint.endsWith(path))!;
+      if (phone.answer === 201) phone.receive(q, Buffer.concat(chunks), this.now);
+      return send({}, phone.answer);
+    }
     if (path === '/api/admin/session') { const ok = q.headers.cookie === 'admin_token=good.admin.token'; return send({ ok }, ok ? 200 : 401); }
     if (path.startsWith('/preview/')) {
       if (q.headers.authorization !== 'Bearer drive-access' || !path.endsWith('=s480')) return send({}, 403);
