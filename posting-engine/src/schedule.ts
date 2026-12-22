@@ -105,6 +105,8 @@ export interface ScheduleInput {
   peak?: boolean;
   /** For every version whose item has no caption. Both empty: use the caption files in Drive. */
   caption?: string; autoShift?: boolean; confirm?: boolean;
+  /** Post versions again that are already on Instagram, with "NAME 3 REPOST.jpg" and "NAME 3 REPOST.txt". Instagram only. */
+  repost?: boolean;
 }
 
 export async function schedule(run: Run, input: ScheduleInput) {
@@ -129,12 +131,13 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   const problems: string[] = [];
   const base = picked[0].base, cover = coverOf(c, base);
+  const again = input.repost === true, second = (files: DriveFile[], v: DriveFile) => again ? named(files, `${stem(v.name).trim().toLowerCase()} repost`) : null;
   const typed = (s: unknown) => typeof s === 'string' ? s.replace(/\r\n?/g, '\n').trim() : '';
   const files = new Map<string, string>(); // One read per caption file
   const captionFor = async (f: DriveFile) => {
     const written = typed(items.find(i => i.fileId === f.id)?.caption) || typed(input.caption);
     if (written) return written;
-    const file = ownCaption(f, c) ?? captionOf(c, base);
+    const file = second(c.texts, f) ?? ownCaption(f, c) ?? captionOf(c, base);
     if (!file) return null;
     if (!files.has(file.id)) files.set(file.id, await readCaption(run, file));
     return files.get(file.id)!;
@@ -153,7 +156,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const thumbs = new Map<string, DriveFile>();
   const noThumb: string[] = [];
   for (const v of picked) {
-    const t = thumbFor(v.f, c.images, cover);
+    const t = second(c.images, v.f) ?? thumbFor(v.f, c.images, cover);
     if (t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
   }
 
@@ -163,17 +166,18 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   for (const v of picked) problems.push(...(await checkVideo(run, v.f)).errors.map(e => `${v.f.name}: ${e}`));
 
+  // A repost may follow a posted one, never one that is still in the queue
   const dupes = await run.all<{ file_name: string; status: string }>(
-    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND unique_key IN (SELECT value FROM json_each(?))`,
-    JSON.stringify(picked.map(v => `${prefix}ig:${v.f.md5Checksum}`)));
+    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND platform = 'instagram' AND dry_run = ? AND (? = 0 OR status <> 'posted') AND video_md5 IN (SELECT value FROM json_each(?))`,
+    dry ? 1 : 0, again ? 1 : 0, JSON.stringify(picked.map(v => v.f.md5Checksum)));
   for (const d of dupes) problems.push(`${d.file_name} is already ${d.status === 'posted' ? 'posted' : 'in the queue'}.`);
   if (problems.length) throw new UserError(problems);
 
   // ---- Facebook: once per video, the version that does best on Instagram (winner.ts). Until then the row holds the first that fits. ----
   // Trial reels are only a try-out on Instagram: they never go on to Facebook or YouTube
-  const isTrial = (v: typeof all[number]) => items.find(x => x.fileId === v.f.id)?.trial === true, real = picked.filter(v => !isTrial(v));
+  const isTrial = (v: typeof all[number]) => items.find(x => x.fileId === v.f.id)?.trial === true, real = again ? [] : picked.filter(v => !isTrial(v));
   let fb: typeof all[number] | null = null, fbNote = '';
-  if (!real.length) fbNote = 'trial reels stay on Instagram';
+  if (!real.length) fbNote = `${again ? 'reposts' : 'trial reels'} stay on Instagram`;
   else if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
   else for (const v of real) {
     const bad = (await checkVideo(run, v.f)).facebook;
@@ -224,7 +228,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now, captions.get(v.f.id)!));
   };
-  picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}`, isTrial(v), times[i], 'scheduled'));
+  picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}${again ? `:${times[i]}` : ''}`, isTrial(v), times[i], 'scheduled'));
   if (fb) post('facebook', fb, `fb:${folderId}:${base}`, false, null, 'waiting');
   if (yt) post('youtube', yt, `yt:${folderId}:${base}`, false, null, 'waiting');
   try { await run.batch(stmts); }

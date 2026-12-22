@@ -495,7 +495,7 @@ describe('posting engine', () => {
     await w.call('youtube-auto', { on: false });
   });
 
-  test('the phone: every live post, every failure, and a report 5 minutes after the last one', async () => {
+  test('the phone: one message when a batch is out, and what goes wrong', async () => {
     const p = new Phone(f.url, 'one'); f.phones.push(p);
     assert.equal((await w.call('push-on', { ...p.subscription, endpoint: 'https://evil.example/x' })).status, 400, 'only real push servers');
     p.key = (await w.call('push')).data.key;
@@ -508,23 +508,20 @@ describe('posting engine', () => {
     await w.call('youtube-auto', { on: true });
     f.views[md5(v.files[1].data)] = 50;
     await plan(v, at, { gapMinutes: 1 });
-    await run(at - 30 * MIN, at + 6 * MIN);
-    assert.deepEqual(said('live').map(n => (n.at - at) / MIN), [0, 1, 2], 'told in the same minute');
-    assert.match(said('live')[1].title, /^Live on Instagram: PHONE$/);
-    assert.match(said('live')[1].body, /Version 2 just went live\. 2 of 3 are out/);
-    assert.equal(said('report').length, 0);
-    await run(at + 7 * MIN, at + 61 * MIN);
+    await run(at - 30 * MIN, at + MIN);
+    assert.equal(p.got.filter(n => n.title.includes('PHONE')).length, 0, 'nothing while the batch is going out');
+    await run(at + 2 * MIN, at + 61 * MIN);
     assert.equal(said('report').length, 1);
-    assert.equal((said('report')[0].at - at) / MIN, 7, '5 minutes after the last slot');
+    assert.equal((said('report')[0].at - at) / MIN, 2, 'with the last post');
     assert.match(said('report')[0].title, /all 3 are live/);
     assert.match(said('report')[0].body, new RegExp(`goes to Facebook and YouTube at ${toSpain(at + 62 * MIN).slice(11)}`));
     await run(at + 62 * MIN, at + 85 * MIN);
-    assert.deepEqual(said('live').slice(3).map(n => n.title).sort(), ['Live on Facebook: PHONE', 'Live on YouTube: PHONE']);
-    assert.equal(said('report').length, 2);
-    assert.match(said('report')[1].title, /all done/);
-    assert.match(said('report')[1].body, /Version 2 is live on Facebook and YouTube/);
+    assert.equal(p.got.filter(n => n.title.includes('PHONE')).length, 1, 'one message for the whole batch');
+    const listed = (await w.call('state')).data.notices.filter((n: any) => n.title.includes('PHONE'));
+    assert.ok(listed.some((n: any) => /all done/.test(n.title) && /Version 2 is live on Facebook and YouTube/.test(n.body)), 'the rest is in the list');
+    assert.ok(listed.some((n: any) => n.title === 'Live on YouTube: PHONE'));
     assert.equal(said('bad').length, 0);
-    assert.match(said('report')[1].url, /^\/upload#video=/);
+    assert.match(said('report')[0].url, /^\/upload#video=/);
     await w.call('youtube-auto', { on: false });
 
     // A failure is told at once, with its reason, and is in the report. A retry that fails again is told again.
@@ -533,7 +530,8 @@ describe('posting engine', () => {
     await plan(bad, at2);
     await run(at2 - 30 * MIN, at2 + 16 * MIN);
     const fails = () => p.got.filter(n => n.kind === 'bad' && n.title === 'Failed on Instagram: PHONEBAD');
-    assert.ok(fails().length >= 1 && fails()[0].at < at2, 'known before its slot');
+    assert.equal(fails().length, 1, 'one warning for the batch');
+    assert.ok(fails()[0].at < at2, 'known before its slot');
     assert.match(fails()[0].body, /^Versions? 1.*: .{10,}/);
     const report = p.got.filter(n => n.kind === 'report' && n.title.startsWith('PHONEBAD'));
     assert.equal(report.length, 1);
@@ -544,18 +542,17 @@ describe('posting engine', () => {
     await run(at2 + DAY - 30 * MIN, at2 + DAY);
     assert.equal(fails().length, before + 1);
 
-    // A push server that is down gets it later; live posts can be silent; a removed app is forgotten
+    // A push server that is down gets it later; every post can be told too; a removed app is forgotten
     const late = video('PHONELATE', 1), at3 = slot();
     p.answer = 503;
     await plan(late, at3); await run(at3 - 30 * MIN, at3 + MIN);
     p.answer = 201; await run(at3 + 2 * MIN, at3 + 6 * MIN);
-    assert.deepEqual(p.got.filter(n => n.title.includes('PHONELATE')).map(n => n.kind), ['live', 'report']);
-    await w.call('push-live', { on: false });
-    const quiet = video('PHONEQUIET', 1), at4 = slot();
-    await plan(quiet, at4); await run(at4 - 30 * MIN, at4 + 6 * MIN);
-    assert.deepEqual(p.got.filter(n => n.title.includes('PHONEQUIET')).map(n => n.kind), ['report']);
-    assert.ok((await w.call('state')).data.notices.some((n: any) => n.title === 'Live on Instagram: PHONEQUIET'), 'still in the list');
+    assert.deepEqual(p.got.filter(n => n.title.includes('PHONELATE')).map(n => n.kind), ['report']);
     await w.call('push-live', { on: true });
+    const each = video('PHONEEACH', 1), at4 = slot();
+    await plan(each, at4); await run(at4 - 30 * MIN, at4 + 6 * MIN);
+    assert.deepEqual(p.got.filter(n => n.title.includes('PHONEEACH')).map(n => n.kind).sort(), ['live', 'report']);
+    await w.call('push-live', { on: false });
     f.tokenDead = true;
     const dead = video('PHONEDEAD', 1), at5 = slot();
     await plan(dead, at5); await run(at5 - 30 * MIN, at5 - 20 * MIN);
@@ -580,6 +577,18 @@ describe('posting engine', () => {
     assert.equal((await w.call(`post-caption?id=${p.id}`)).data.caption, v.caption);
     assert.equal((await w.call('post-caption?id=nope')).status, 400);
     await w.call('youtube-auto', { on: false });
+  });
+
+  test('a repost: the same video again, only when asked, on Instagram alone', async () => {
+    const v = video('AGAIN', 1), at = slot(), items = [{ fileId: v.files[0].id, caption: 'Posted again' }];
+    await plan(v, at); await run(at - 30 * MIN, at + 2 * MIN);
+    const at2 = slot();
+    assert.match((await plan(v, at2, { items })).data.error, /already posted/);
+    const r = await plan(v, at2, { items, repost: true });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.match(r.data.facebook, /reposts stay on Instagram/);
+    assert.match((await plan(v, at2 + 5 * MIN, { items, repost: true })).data.error, /already in the queue/);
+    await run(at2 - 30 * MIN, at2 + 2 * MIN);
+    assert.equal((await posts(v)).filter((p: any) => p.platform === 'instagram' && p.status === 'posted').length, 2);
   });
 
   test('ideas: shared from the phone, or written down', async () => {

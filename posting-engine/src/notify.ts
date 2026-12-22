@@ -1,12 +1,12 @@
-// What Diez hears about on the phone: every post that goes live, everything that fails, and a report once a video's posts should all be out.
+// What Diez hears about on the phone: one message when all of a video's posts are out, and what goes wrong. The rest only goes in the Updates list.
 import { DAY, FB_DELAY, HOUR, Lock, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
 import { UserError } from './schedule.ts';
 import { goodDevice, push, pushKeys, type Device } from './push.ts';
 import { stem } from './rules.ts';
 import { toSpain } from './time.ts';
 
-/** The report goes out this long after the last post was due. */
-export const REPORT_AFTER = 5 * MIN;
+/** The report goes out as soon as every post is done, or this long after the last one was due. */
+export const REPORT_AFTER = 10 * MIN;
 /** Facebook and YouTube only start when the best version is picked, and an upload takes minutes: wait up to this long for them. */
 const REPORT_PATIENCE = 20 * MIN;
 const MAX_DEVICES = 3;
@@ -21,31 +21,34 @@ const called = (p: Named) => p.version ? `Version ${p.version}` : stem(p.file_na
 const versions = (ps: Named[]) => ps.length === 1 || ps.some(p => !p.version) ? list(ps.map(called)) : `Versions ${list(ps.map(p => String(p.version)))}`;
 const groupBy = <T>(all: T[], key: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of all) m.set(key(x), [...m.get(key(x)) ?? [], x]); return [...m.values()]; };
 
-interface Notice { kind: 'live' | 'bad' | 'report'; title: string; body: string; batch: string | null }
-interface Fresh extends Named { id: string; batch_id: string; platform: Platform; status: string; error: string | null; video_name: string; live: number; total: number }
+interface Notice { kind: 'live' | 'bad' | 'report'; title: string; body: string; batch: string | null; quiet?: boolean }
+interface Fresh extends Named { id: string; batch_id: string; platform: Platform; status: string; error: string | null; video_name: string; live: number; total: number; reported: number; warned: number }
 
 const FRESH = `
-  SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.status, p.error, b.video_name,
+  SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.status, p.error, b.video_name, b.reported,
+    p.status <> 'posted' AND EXISTS (SELECT 1 FROM notices n WHERE n.batch_id = p.batch_id AND n.kind = 'bad') AS warned,
     (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status = 'posted') AS live,
     (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status NOT IN ('cancelled', 'skipped')) AS total
   FROM posts p JOIN batches b ON b.id = p.batch_id
   WHERE p.told IS NOT p.status AND p.status IN ('posted', 'failed', 'blocked') AND p.dry_run = ? ORDER BY p.due_at LIMIT 60`;
 
-function news(fresh: Fresh[]): Notice[] {
+/** Quiet: a post that goes live before the report, which covers it, and another failure in a batch that already warned. */
+function news(fresh: Fresh[], everyPost: boolean): Notice[] {
   return groupBy(fresh, p => `${p.batch_id} ${p.platform} ${p.status === 'posted'} ${p.status === 'posted' ? '' : p.error}`).map(g => {
-    const [p] = g, on = LABEL[p.platform], count = p.total > 1 ? ` ${p.live} of ${p.total} are out.` : '';
+    const [p] = g, covered = p.reported < (p.platform === 'instagram' ? 1 : 2), on = LABEL[p.platform], count = p.total > 1 ? ` ${p.live} of ${p.total} are out.` : '';
     return p.status === 'posted'
-      ? { kind: 'live', title: `Live on ${on}: ${p.video_name}`, body: `${versions(g)} just went live.${count}`, batch: p.batch_id }
-      : { kind: 'bad', title: `Failed on ${on}: ${p.video_name}`, body: `${versions(g)}: ${p.error ?? 'It did not go out.'}`, batch: p.batch_id };
+      ? { kind: 'live', title: `Live on ${on}: ${p.video_name}`, body: `${versions(g)} just went live.${count}`, batch: p.batch_id, quiet: covered && !everyPost }
+      : { kind: 'bad', title: `Failed on ${on}: ${p.video_name}`, body: `${versions(g)}: ${p.error ?? 'It did not go out.'}`, batch: p.batch_id, quiet: covered && p.platform === 'instagram' && Boolean(p.warned) };
   });
 }
 
-interface Open { id: string; video_name: string; reported: number; ig: number; ig_due: number | null; waiting: number; other: number; other_due: number | null; other_busy: number }
+interface Open { id: string; video_name: string; reported: number; ig: number; ig_due: number | null; ig_busy: number; waiting: number; other: number; other_due: number | null; other_busy: number }
 const BUSY = "('scheduled', 'preparing', 'ready', 'publishing')";
 const OPEN = `
   SELECT b.id, b.video_name, b.reported,
     SUM(p.platform = 'instagram' AND p.status <> 'cancelled') AS ig,
     MAX(CASE WHEN p.platform = 'instagram' AND p.status <> 'cancelled' THEN p.due_at END) AS ig_due,
+    SUM(p.platform = 'instagram' AND p.status IN ${BUSY}) AS ig_busy,
     SUM(p.platform <> 'instagram' AND p.status = 'waiting') AS waiting,
     SUM(p.platform <> 'instagram' AND p.status NOT IN ('waiting', 'cancelled', 'skipped')) AS other,
     MAX(CASE WHEN p.platform <> 'instagram' AND p.status NOT IN ('cancelled', 'skipped') THEN p.due_at END) AS other_due,
@@ -54,7 +57,7 @@ const OPEN = `
 
 type Row = Named & { platform: Platform; status: string; error: string | null; published_at: number | null };
 
-/** 5 minutes after the last Instagram post was due. */
+/** When every Instagram post is done. */
 export function instagramReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
   const ig = all.filter(p => p.platform === 'instagram' && p.status !== 'cancelled'), next = all.filter(p => p.platform !== 'instagram' && p.status === 'waiting');
   const live = ig.filter(p => p.status === 'posted'), bad = ig.filter(p => ['failed', 'blocked'].includes(p.status)), open = ig.filter(p => !live.includes(p) && !bad.includes(p));
@@ -95,8 +98,8 @@ export async function notifyLane(run: Run) {
     await run.all<Fresh>(FRESH, dry), await run.all<Open>(OPEN, dry),
     new Map((await run.all<{ key: string; value: string }>(`SELECT key, value FROM settings WHERE value <> '' AND key IN ('told_problems', 'notify_live', ${Object.keys(PROBLEMS).map(k => `'${k}'`).join()})`)).map(s => [s.key, s.value])),
   ];
-  const first = open.filter(b => b.reported === 0 && (!b.ig || b.ig_due! + REPORT_AFTER <= now));
-  const final = open.filter(b => b.reported === 1 && !b.waiting && (!b.other || (b.other_due! + REPORT_AFTER <= now && (!b.other_busy || b.other_due! + REPORT_PATIENCE <= now))));
+  const first = open.filter(b => b.reported === 0 && (!b.ig || !b.ig_busy || b.ig_due! + REPORT_AFTER <= now));
+  const final = open.filter(b => b.reported === 1 && !b.waiting && (!b.other || !b.other_busy || b.other_due! + REPORT_PATIENCE <= now));
   const told = (settings.get('told_problems') ?? '').split(',').filter(Boolean), wrong = Object.keys(PROBLEMS).filter(k => settings.has(k));
 
   if (fresh.length || first.length || final.length || wrong.join() !== told.join()) {
@@ -108,13 +111,12 @@ export async function notifyLane(run: Run) {
       const of = (b: Open) => rows.filter(r => r.batch_id === b.id);
       const notices: Notice[] = [
         ...wrong.filter(k => !told.includes(k)).map(k => ({ kind: 'bad' as const, title: PROBLEMS[k], body: settings.get(k)!, batch: null })),
-        ...news(fresh),
+        ...news(fresh, settings.get('notify_live') === 'on'),
         ...first.filter(b => b.ig).map(b => ({ ...instagramReport(b.video_name, of(b)), batch: b.id })),
-        ...final.filter(b => b.other).map(b => ({ ...finalReport(b.video_name, of(b)), batch: b.id })),
+        ...final.filter(b => b.other).map(b => ({ ...finalReport(b.video_name, of(b)), batch: b.id, quiet: !b.other_busy })), // Failures were told when they happened,
       ];
-      const quiet = settings.get('notify_live') === 'off';
       await run.batch([
-        ...notices.map(n => run.stmt('INSERT INTO notices (at, kind, title, body, batch_id, sent_at) VALUES (?, ?, ?, ?, ?, ?)', now, n.kind, n.title, n.body.slice(0, 600), n.batch, n.kind === 'live' && quiet ? now : null)),
+        ...notices.map(n => run.stmt('INSERT INTO notices (at, kind, title, body, batch_id, sent_at) VALUES (?, ?, ?, ?, ?, ?)', now, n.kind, n.title, n.body.slice(0, 600), n.batch, n.quiet ? now : null)),
         run.stmt("UPDATE posts SET told = j.value ->> 's' FROM json_each(?) j WHERE posts.id = j.value ->> 'id'", JSON.stringify(fresh.map(p => ({ id: p.id, s: p.status })))),
         run.stmt('UPDATE batches SET reported = j.value ->> 1 FROM json_each(?) j WHERE batches.id = j.value ->> 0', JSON.stringify([...first.map(b => [b.id, b.ig ? 1 : 2]), ...final.map(b => [b.id, 2])])),
         putSetting(run, 'told_problems', wrong.join()),
@@ -156,7 +158,7 @@ export async function tellPhones(run: Run, message: object) {
 // ---- The app's side ----
 export async function pushState(run: Run) {
   return {
-    key: (await pushKeys(run)).pub, live: await getSetting(run, 'notify_live') !== 'off',
+    key: (await pushKeys(run)).pub, live: await getSetting(run, 'notify_live') === 'on',
     devices: await run.all('SELECT endpoint, name, last_ok, error FROM devices ORDER BY created_at DESC'),
   };
 }
@@ -172,7 +174,7 @@ export const removeDevice = (run: Run, endpoint: unknown) => run.exec('DELETE FR
 export async function testPush(run: Run, endpoint: unknown) {
   const d = await run.first<Device>('SELECT endpoint, p256dh, auth FROM devices WHERE endpoint = ?', String(endpoint));
   if (!d) throw new UserError('Turn notifications on first.');
-  const r = await push(run, await pushKeys(run), d, { kind: 'test', title: 'Notifications work ✅', body: 'You hear from me when a post goes live, when one fails, and when a video is done.', url: '/upload#home', tag: 'test' });
+  const r = await push(run, await pushKeys(run), d, { kind: 'test', title: 'Notifications work ✅', body: 'You hear from me once when a batch is out, and when something goes wrong.', url: '/upload#home', tag: 'test' });
   if (r.state === 'gone') await removeDevice(run, d.endpoint);
   if (r.state !== 'ok') throw new UserError(`It could not be sent: ${r.error ?? 'this phone turned notifications off'}`);
 }
