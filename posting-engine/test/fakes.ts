@@ -48,6 +48,16 @@ export class Fakes {
   behave: Record<string, Behaviour> = {};
   quota = 0;
   tokenDead = false;
+  rateLimited = false;
+  /** Views per video (md5), and whether the key may read them. */
+  views: Record<string, number> = {};
+  canReadViews = true;
+  /** YouTube: the channel that signs in, its videos, and how often an upload breaks off halfway. */
+  ytChannel = 'YTGAMING';
+  yt = new Map<string, { id: string; snippet: any; status: any; size: number; got: Buffer; polls: number; cover: string | null; publicAt: number | null }>();
+  ytBreaks = 0;
+  ytCoverFails = false;
+  ytTokenDead = false;
   metaCalls: string[] = [];
   publishCalls: string[] = [];
   driveRanges = 0;
@@ -82,7 +92,15 @@ export class Fakes {
       if (q.headers.authorization !== 'Bearer drive-access' || !path.endsWith('=s480')) return send({}, 403);
       s.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(this.picture(path.slice(9, -5))); return;
     }
-    if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly' });
+    if (path === '/token' && body.includes('code=yt')) return send({ access_token: 'yt-access', refresh_token: 'yt-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube' });
+    if (path === '/token' && body.includes('refresh_token=yt-refresh')) return this.ytTokenDead ? send({ error: 'invalid_grant' }, 400) : send({ access_token: 'yt-access', expires_in: 3600 });
+    if (path.includes('/youtube/v3/')) return this.youtube(q, s, url, path, Buffer.concat(chunks), send);
+    if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file' });
+    if (path === '/upload/drive/v3/files') {
+      const [, meta, data] = body.match(/\r\n\r\n(\{.*?\})\r\n--[\s\S]*?\r\n\r\n([\s\S]*)\r\n--/)!, m = JSON.parse(Buffer.from(meta, 'latin1').toString());
+      const f = this.add(m.parents[0], m.name, new Uint8Array(Buffer.from(data, 'latin1')), m.mimeType); f.created = Date.now();
+      return send({ id: f.id, name: f.name });
+    }
     if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send);
     this.metaCalls.push(`${q.method} ${path}`);
     if (path.startsWith('/video-upload/')) return this.fbUpload(q, path, send);
@@ -90,7 +108,7 @@ export class Fakes {
   }
 
   private meta(f: FakeFile) {
-    return { id: f.id, name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.startsWith('video/') ? { thumbnailLink: `${this.url}/preview/${f.id}=s220` } : {}), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
+    return { id: f.id, parents: [f.parent], name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.startsWith('video/') ? { thumbnailLink: `${this.url}/preview/${f.id}=s220` } : {}), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
   }
   private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void) {
     if (q.headers.authorization !== 'Bearer drive-access') return send({ error: { message: 'no' } }, 401);
@@ -112,6 +130,41 @@ export class Fakes {
     s.writeHead(206, { 'Content-Type': f.mime, 'Content-Length': part.length });
     if (this.driveBreaks > 0 && part.length > 1e6) { this.driveBreaks--; s.write(part.subarray(0, 5e5)); setTimeout(() => s.destroy(), 50); return; }
     s.end(part);
+  }
+
+  private youtube(q: IncomingMessage, s: ServerResponse, url: URL, path: string, body: Buffer, send: (j: unknown, st?: number) => void) {
+    const session = url.searchParams.get('session');
+    if (session) {
+      const v = this.yt.get(session)!, range = q.headers['content-range'];
+      const done = () => send({ id: v.id, snippet: { channelId: this.ytChannel } });
+      const more = () => { s.writeHead(308, v.got.length ? { Range: `bytes=0-${v.got.length - 1}` } : {}).end(); };
+      if (body.length > 100e6) return send({}, 413); // Like Cloudflare's own limit
+      if (range?.startsWith('bytes */')) return v.got.length === v.size ? done() : more();
+      if (range !== `bytes ${v.got.length}-${v.got.length + body.length - 1}/${v.size}`) return send({ error: { message: 'bad range' } }, 400);
+      if (this.ytBreaks > 0) { this.ytBreaks--; v.got = Buffer.concat([v.got, body.subarray(0, body.length >> 1)]); return send({ error: { message: 'backend' } }, 503); }
+      v.got = Buffer.concat([v.got, body]);
+      return v.got.length === v.size ? done() : more();
+    }
+    if (q.headers.authorization !== 'Bearer yt-access') return send({ error: { message: 'no' } }, 401);
+    if (path === '/youtube/v3/channels') return send({ items: [{ id: this.ytChannel, snippet: { title: this.ytChannel, customUrl: '@x' } }] });
+    if (path === '/upload/youtube/v3/videos') {
+      const j = JSON.parse(body.toString()), id = `Y${++this.n}`;
+      this.yt.set(id, { id, ...j, size: Number(q.headers['x-upload-content-length']), got: Buffer.alloc(0), polls: 0, cover: null, publicAt: null });
+      s.writeHead(200, { Location: `${this.url}/upload/youtube/v3/videos?session=${id}` }).end(); return;
+    }
+    if (path === '/upload/youtube/v3/thumbnails/set') {
+      if (this.ytCoverFails) return send({ error: { message: 'Not allowed', errors: [{ reason: 'forbidden' }] } }, 403);
+      this.yt.get(url.searchParams.get('videoId')!)!.cover = md5(body); return send({});
+    }
+    if (path === '/youtube/v3/videos' && q.method === 'PUT') {
+      const j = JSON.parse(body.toString()), v = this.yt.get(j.id)!;
+      v.status = j.status; v.publicAt = this.now; return send({ id: v.id, status: v.status });
+    }
+    if (path === '/youtube/v3/videos') {
+      const v = this.yt.get(url.searchParams.get('id')!);
+      return send({ items: v ? [{ status: { uploadStatus: 'uploaded', ...v.status }, processingDetails: { processingStatus: ++v.polls > 2 ? 'succeeded' : 'processing' } }] : [] });
+    }
+    this.errors.push(`Unexpected YouTube call ${q.method} ${path}`); send({}, 404);
   }
 
   private picture(id: string) {
@@ -137,12 +190,15 @@ export class Fakes {
     const p = Object.fromEntries(q.method === 'GET' ? url.searchParams : multipart ? [] : new URLSearchParams(body));
     const token = multipart ? body.match(/name="access_token"\r\n\r\n([^\r]+)/)?.[1] : p.access_token;
     if (this.tokenDead) return send({ error: { code: 190, message: 'Error validating access token: Session has expired' } }, 400);
+    if (this.rateLimited) return send({ error: { code: 4, message: '(#4) Application request limit reached' } }, 400);
     const needsPage = path.includes('video_reels') || path.includes('thumbnails') || this.fb.has(path);
     if (token !== (needsPage ? 'page-token' : 'system-token')) return send({ error: { code: 200, message: `wrong token for ${path}` } }, 403);
 
     if (path === 'PAGE') return send(p.fields === 'access_token' ? { access_token: 'page-token' } : { name: 'Diez', instagram_business_account: { id: 'IGUSER', username: 'diez.gg' } });
     if (path === 'IGUSER/content_publishing_limit') return send({ data: [{ quota_usage: this.quota, config: { quota_total: 50, quota_duration: 86400 } }] });
-    if (path === 'IGUSER/media' && q.method === 'GET') return send({ data: [...this.media].reverse().slice(0, 10).map(m => ({ id: m.id, caption: m.caption, permalink: `https://www.instagram.com/reel/${m.id}/`, timestamp: new Date(m.at).toISOString() })) });
+    if (path === 'IGUSER/media' && q.method === 'GET' && p.fields.includes('insights') && !this.canReadViews) return send({ error: { code: 10, message: 'Application does not have permission for this action' } }, 400);
+    if (path === 'IGUSER/media' && q.method === 'GET') return send({ data: [...this.media].reverse().slice(0, Number(p.limit)).map(m => ({ id: m.id, like_count: Math.round((this.views[this.containers.get(m.container)!.sha!] ?? 0) / 10), comments_count: 0,
+      ...(p.fields.includes('insights') ? { insights: { data: [{ name: 'views', values: [{ value: this.views[this.containers.get(m.container)!.sha!] ?? 0 }] }] } } : {}), caption: m.caption, permalink: `https://www.instagram.com/reel/${m.id}/`, timestamp: new Date(m.at).toISOString() })) });
     if (path === 'IGUSER/media') {
       const c: Container = { id: `C${++this.n}`, params: p, status: 'IN_PROGRESS', polls: 0 };
       this.containers.set(c.id, c);

@@ -5,20 +5,20 @@
   "compatibility_date": "2026-12-15",
   "workers_dev": true,
   "preview_urls": false,
-  // Runs every minute. Cron is always UTC; UK time is converted when you schedule.
+  // Runs every minute. Cron is always UTC; Spanish time is converted when you schedule.
   "triggers": { "crons": ["* * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "none",
-    "run_worker_first": ["/upload", "/upload/", "/upload/api/*", "/upload/oauth/*", "/media/*"]
+    "run_worker_first": ["/upload", "/upload/", "/upload/api/*", "/upload/oauth/*", "/media/*", "/watch/*"]
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "diez-posting", "database_id": "9cf4821d-9434-4391-b07d-775daad4c31a" }
   ],
   "vars": {
     // "true" = log what would be posted, call nothing at Meta. Set to "false" only when ready to go live.
-    "DRY_RUN": "true",
+    "DRY_RUN": "false",
     // The Worker's own https address, e.g. https://diez-posting-engine.<you>.workers.dev (no trailing slash)
     "WORKER_URL": "https://diez-posting-engine.diez-posting-engine.workers.dev",
     // Where the page is opened; next.config.mjs passes /upload on to this Worker
@@ -27,7 +27,10 @@
     "FB_PAGE_ID": "661815067009245",
     "IG_USER_ID": "17841469581599896",
     // Folder the page opens first, from My Drive
-    "DRIVE_ROOT_PATH": "GTA6"
+    "DRIVE_ROOT_PATH": "GTA6",
+    // Diez's gaming channel. Any other one (football: Diez Ball) is refused when connecting.
+    "YT_CHANNEL_ID": "UCdxcmyJzU0jkjj9fiddKWVQ",
+    "YT_CHANNEL_NAME": "DIEZ (@imDiez)"
   },
   "observability": { "enabled": true }
 }

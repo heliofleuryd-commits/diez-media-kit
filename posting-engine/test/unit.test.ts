@@ -1,29 +1,30 @@
 import assert from 'node:assert/strict';
+import { videoTexts } from '../src/platforms/youtube.ts';
 import { test } from 'node:test';
 import { checkCaption, checkFacebook, checkInstagram, parseVersion, peak24h } from '../src/rules.ts';
-import { parseLondon, peakTimes, toLondon } from '../src/time.ts';
+import { parseSpain, peakTimes, toSpain } from '../src/time.ts';
 import { probe } from '../src/mp4.ts';
 import { readStatus } from '../src/platforms/facebook.ts';
 import { toMetaError } from '../src/meta.ts';
 import { mp4 } from './fakes.ts';
 
-const iso = (s: string) => new Date(parseLondon(s)).toISOString();
+const iso = (s: string) => new Date(parseSpain(s)).toISOString();
 
-test('UK time: winter, summer and both clock changes', () => {
-  assert.equal(iso('2026-12-20T18:00'), '2026-12-20T18:00:00.000Z');
-  assert.equal(iso('2027-07-01T18:00'), '2027-07-01T17:00:00.000Z');
-  assert.equal(iso('2027-03-28T00:59'), '2027-03-28T00:59:00.000Z');
-  assert.throws(() => parseLondon('2027-03-28T01:30'), /clocks change/);
-  assert.equal(iso('2027-03-28T02:00'), '2027-03-28T01:00:00.000Z');
-  assert.equal(iso('2027-10-31T01:30'), '2027-10-31T00:30:00.000Z'); // First of the two
-  assert.equal(iso('2027-10-31T02:00'), '2027-10-31T02:00:00.000Z');
-  assert.equal(toLondon(Date.parse('2027-07-01T23:30:00Z')), '2027-07-02T00:30');
-  assert.throws(() => parseLondon('tomorrow'));
+test('Spanish time: winter, summer and both clock changes', () => {
+  assert.equal(iso('2026-12-20T18:00'), '2026-12-20T17:00:00.000Z');
+  assert.equal(iso('2027-07-01T18:00'), '2027-07-01T16:00:00.000Z');
+  assert.equal(iso('2027-03-28T01:59'), '2027-03-28T00:59:00.000Z');
+  assert.throws(() => parseSpain('2027-03-28T02:30'), /clocks change/);
+  assert.equal(iso('2027-03-28T03:00'), '2027-03-28T01:00:00.000Z');
+  assert.equal(iso('2027-10-31T02:30'), '2027-10-31T00:30:00.000Z'); // First of the two
+  assert.equal(iso('2027-10-31T03:00'), '2027-10-31T02:00:00.000Z');
+  assert.equal(toSpain(Date.parse('2027-07-01T22:30:00Z')), '2027-07-02T00:30');
+  assert.throws(() => parseSpain('tomorrow'));
 });
 
 test('peak times run on into the next day and follow the clock change', () => {
-  const t = peakTimes(parseLondon('2027-03-27T20:00'), 4, [parseLondon('2027-03-28T15:00')]).map(toLondon);
-  assert.deepEqual(t, ['2027-03-27T21:00', '2027-03-27T23:00', '2027-03-28T17:00', '2027-03-28T19:00']);
+  const t = peakTimes(parseSpain('2027-03-27T20:00'), 4, [parseSpain('2027-03-28T16:00')]).map(toSpain);
+  assert.deepEqual(t, ['2027-03-27T20:00', '2027-03-27T22:00', '2027-03-28T00:00', '2027-03-28T18:00']);
 });
 
 test('version numbers from file names', () => {
@@ -78,4 +79,15 @@ test('Facebook status and Meta errors', () => {
   assert.equal(toMetaError({ code: 190 }, 400).kind, 'token');
   assert.equal(toMetaError({ code: 9, error_subcode: 2207042 }, 400).kind, 'limit');
   assert.equal(toMetaError({ code: 4, error_subcode: 2207051 }, 400).kind, 'restricted');
+});
+
+test('YouTube texts: first line is the title, tags stay under the limit', () => {
+  const t = videoTexts('Get a <FREE> car in GTA 6! 🔥\n\nHow.\n\n#GTA6 #Shorts #PS5');
+  assert.equal(t.title, 'Get a FREE car in GTA 6! 🔥');
+  assert.equal(t.description.match(/#shorts/gi)!.length, 1);
+  assert.ok(t.tags.includes('ps5'));
+  const long = videoTexts(`${'word '.repeat(40)}\n\n${Array.from({ length: 30 }, (_, i) => `#averylongtagnumber${i}`).join(' ')}`);
+  assert.ok(long.title.length <= 100 && long.title.endsWith('…'));
+  assert.ok(long.tags.join('').length + long.tags.length * 3 <= 480);
+  assert.match(long.description, /#Shorts$/);
 });

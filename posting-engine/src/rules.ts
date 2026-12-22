@@ -29,10 +29,18 @@ export function checkInstagram(size: number, v: VideoInfo): Verdict {
 
 export function checkFacebook(v: VideoInfo): string[] {
   const errors: string[] = [];
-  if (v.duration < 3 || v.duration > 90) errors.push(`v1 is ${secs(v.duration)} and Facebook Reels must be 3 to 90s`);
-  if (v.width < 540 || v.height < 960) errors.push(`v1 is ${v.width}x${v.height} and Facebook needs at least 540x960`);
-  if (v.fps < 23.9 || v.fps > 60.5) errors.push(`v1 is ${v.fps.toFixed(1)} fps and Facebook needs 24 to 60`);
-  if (Math.abs(v.width / v.height - 9 / 16) > 0.01) errors.push('v1 is not 9:16');
+  if (v.duration < 3 || v.duration > 90) errors.push(`it is ${secs(v.duration)} long and Facebook Reels must be 3 to 90s`);
+  if (v.width < 540 || v.height < 960) errors.push(`it is ${v.width}x${v.height} and Facebook needs at least 540x960`);
+  if (v.fps < 23.9 || v.fps > 60.5) errors.push(`it is ${v.fps.toFixed(1)} fps and Facebook needs 24 to 60`);
+  if (Math.abs(v.width / v.height - 9 / 16) > 0.01) errors.push('it is not 9:16');
+  return errors;
+}
+
+/** Longer or wider ones become a normal video instead of a Short. */
+export function checkYoutube(v: VideoInfo): string[] {
+  const errors: string[] = [];
+  if (v.duration > 180) errors.push(`it is ${secs(v.duration)} long and Shorts can be 3 minutes at most`);
+  if (v.width > v.height) errors.push(`it is ${v.width}x${v.height} and Shorts can't be wider than tall`);
   return errors;
 }
 

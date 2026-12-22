@@ -23,7 +23,8 @@ function boxes(v: DataView, start: number, end: number): Box[] {
   return out;
 }
 
-export async function probe(size: number, read: Read): Promise<VideoInfo> {
+/** keys, when given, gets the seconds of the keyframes: the spots a player can jump to at once. */
+export async function probe(size: number, read: Read, keys?: number[]): Promise<VideoInfo> {
   let pos = 0, sawMdat = false;
   // Top-level boxes: usually ftyp, (free), then moov+mdat or mdat+moov.
   for (let hops = 0; hops < 8 && pos + 8 <= size; hops++) {
@@ -40,7 +41,7 @@ export async function probe(size: number, read: Read): Promise<VideoInfo> {
       if (type === 'moov') {
         if (len > 24 * 1024 * 1024) throw new Error('the file header is unusually large');
         const moov = p + len <= b.length ? b.subarray(p, p + len) : await read(pos + p, len);
-        return parseMoov(moov, !sawMdat);
+        return parseMoov(moov, !sawMdat, keys);
       }
       if (type === 'mdat') sawMdat = true;
       p += len;
@@ -50,7 +51,7 @@ export async function probe(size: number, read: Read): Promise<VideoInfo> {
   throw new Error('no video header found: the upload to Drive may be incomplete');
 }
 
-function parseMoov(buf: Uint8Array, moovAtFront: boolean): VideoInfo {
+function parseMoov(buf: Uint8Array, moovAtFront: boolean, keys?: number[]): VideoInfo {
   const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const find = (b: Box | undefined, type: string) => b && boxes(v, b.start, b.end).find(x => x.type === type);
   const moov = boxes(v, 0, buf.length)[0];
@@ -88,6 +89,8 @@ function parseMoov(buf: Uint8Array, moovAtFront: boolean): VideoInfo {
         const n = v.getUint32(stts.start + 4);
         for (let i = 0; i < n; i++) samples += v.getUint32(stts.start + 8 + i * 8);
         info.fps = samples / (t.dur / t.scale);
+        const stss = find(stbl, 'stss');
+        if (stss) for (let i = 0; keys && i < v.getUint32(stss.start + 4); i++) keys.push((v.getUint32(stss.start + 8 + i * 4) - 1) / info.fps);
       }
     } else if (kind === 'soun' && !info.audioCodec) {
       info.audioCodec = str(v, entry + 4);

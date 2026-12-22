@@ -11,6 +11,7 @@
 <body>
   <svg hidden>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.3 4l1.7-2m0 5v-5h-5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L21 21"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
@@ -48,6 +49,7 @@
 
     <main id="reels" role="tabpanel" aria-labelledby="tab-reels">
       <section class="library" aria-label="Your reels">
+        <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search your reels, like focus mode" aria-label="Search your reels" autocomplete="off" spellcheck="false"></label>
         <div class="bar">
           <div class="seg" id="ranges" role="group" aria-label="Uploaded"></div>
           <label class="date">On a date <input type="date" id="on-date"></label>
@@ -67,16 +69,18 @@
             <div><h2 id="c-title"></h2><p class="dim" id="c-count"></p></div>
             <button type="button" class="btn small" id="clear">Clear</button>
           </div>
+          <ul class="strip" id="strip" aria-label="Versions" hidden></ul>
           <div class="kit">
-            <div class="cover" id="cover"></div>
-            <label class="cap"><span>Caption <small class="num" id="cap-count"></small></span>
+            <div><div class="cover" id="cover"></div></div>
+            <label class="cap"><span><span id="cap-label">Caption</span> <small class="num" id="cap-count"></small></span>
               <textarea id="caption" rows="9" placeholder="Write the caption here"></textarea></label>
           </div>
+          <button type="button" class="btn small" id="make"></button>
           <div id="kit-notes"></div>
           <fieldset class="seg wide">
             <legend>When</legend>
+            <label><input type="radio" name="timing" value="gap" checked><span>Fixed gap</span></label>
             <label><input type="radio" name="timing" value="peak"><span>Peak times</span></label>
-            <label><input type="radio" name="timing" value="gap"><span>Fixed gap</span></label>
           </fieldset>
           <div class="fields">
             <label><span id="start-label"></span><input type="datetime-local" id="start" required></label>
@@ -99,10 +103,33 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
+  <dialog id="maker" class="maker" aria-labelledby="mk-title">
+    <div class="head"><div><h2 id="mk-title"></h2><p class="dim" id="mk-status" role="status"></p></div><button type="button" class="btn small" id="mk-close">Close</button></div>
+    <ul class="strip" id="mk-versions" aria-label="Versions"></ul>
+    <div class="mk">
+      <div class="mk-view"><canvas id="mk-canvas" width="1080" height="1920" tabindex="0" aria-label="Thumbnail. Click where the arrow should point, or use the arrow keys."></canvas>
+        <p class="hint">Click the picture where the arrow should point.</p></div>
+      <div class="mk-side">
+        <div class="fields"><label>Top words<input id="mk-w1" maxlength="18" autocomplete="off"></label><label>Bottom words<input id="mk-w2" maxlength="18" autocomplete="off"></label></div>
+        <label>Style<select id="mk-style"></select></label>
+        <h3>Picture</h3>
+        <ul class="frames" id="mk-frames"></ul>
+        <label class="slide">Exact moment <input type="range" id="mk-time" min="0" step="0.05" value="0"></label>
+        <label class="btn small file">Use a file from this computer<input type="file" id="mk-file" accept="video/*,image/*"></label>
+        <h3>Adjust</h3>
+        <label class="slide">Zoom <input type="range" id="mk-zoom" min="1" max="2.2" step="0.02"></label>
+        <label class="slide">Left or right <input type="range" id="mk-cx" min="0" max="1" step="0.01"></label>
+        <label class="slide">Word height <input type="range" id="mk-y" min="380" max="1300" step="10"></label>
+        <p class="bad" id="mk-error" role="alert"></p>
+        <div class="end" id="mk-end"><button type="button" class="btn" id="mk-one"></button><button type="button" class="btn primary" id="mk-all"></button></div>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="dialog" aria-labelledby="dialog-text">
     <form method="dialog">
       <div id="dialog-text"></div>
-      <label id="dialog-when" hidden>New time (UK) <input type="datetime-local" id="dialog-time"></label>
+      <label id="dialog-when" hidden>New time (Spain) <input type="datetime-local" id="dialog-time"></label>
       <p class="bad" role="alert" id="dialog-error"></p>
       <div class="end">
         <button value="" class="btn" formnovalidate id="dialog-back">Back</button>

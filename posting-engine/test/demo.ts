@@ -1,5 +1,8 @@
 // The page and engine with made-up videos, for trying things out: node test/demo.ts, then http://localhost:8787/upload
 // Password: local-test-password. Nothing leaves this computer.
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Fakes, mp4 } from './fakes.ts';
 import { PASSWORD, startWorker } from './worker.ts';
 
@@ -24,7 +27,14 @@ function exportsOf(name: string, n: number, hoursAgo: number, kit: boolean) {
   f.add(loose, `${name}.txt`, `Secret ${name} Powers Nobody Uses in GTA 6! 🤯\n\nHere is how to use it in GTA 6, quick and easy. 👀\n\n#GTA6 #GTAVI #ViceCity`, 'text/plain');
 }
 exportsOf('FOCUS MODE', 12, 5, true);
+for (let i = 1; i <= 11; i++) {
+  f.add(loose, `FOCUS MODE ${i}.jpg`, jpg, 'image/jpeg');
+  f.add(loose, `FOCUS MODE ${i}.txt`, `Caption number ${i} for this version in GTA 6! 🤯\n\n#gta6`, 'text/plain');
+}
 exportsOf('BP ROLLS', 12, 20, false);
+// The thumbnail maker needs a video that really plays: put one at <temp folder>/diez-demo.mp4
+const real = join(tmpdir(), 'diez-demo.mp4');
+if (existsSync(real)) { const data = readFileSync(real); for (const x of f.files) if (x.name.startsWith('BP ROLLS 1.')) x.data = data; }
 exportsOf('3 CARS', 10, 400, false);
 const w = await startWorker(f, {}, 8787);
 console.log(`Ready: ${w.url}/upload  password: ${PASSWORD}`);

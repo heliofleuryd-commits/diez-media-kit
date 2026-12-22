@@ -20,7 +20,7 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
   if (mig.status !== 0) throw new Error(`migration failed: ${mig.stdout}${mig.stderr}`);
   const port = fixedPort ?? await freePort(), url = `http://localhost:${port}`;
   const all = {
-    DRY_RUN: 'false', WORKER_URL: url, SITE_URL: fakes.url, FB_PAGE_ID: 'PAGE', IG_USER_ID: 'IGUSER', UPLOAD_PASSWORD: PASSWORD, META_TOKEN: 'system-token',
+    DRY_RUN: 'false', WORKER_URL: url, SITE_URL: fakes.url, FB_PAGE_ID: 'PAGE', IG_USER_ID: 'IGUSER', YT_CHANNEL_ID: 'YTGAMING', YT_CHANNEL_NAME: 'DIEZ', UPLOAD_PASSWORD: PASSWORD, META_TOKEN: 'system-token',
     GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csecret', GOOGLE_REFRESH_TOKEN: 'r',
     GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, ...vars,
   };

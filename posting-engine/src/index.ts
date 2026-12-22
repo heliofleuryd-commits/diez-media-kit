@@ -1,10 +1,12 @@
 import { Run, isDry, type Env } from './env.ts';
 import { safeEqual, sign } from './crypto.ts';
-import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath } from './drive.ts';
+import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath, saveCover, watch, watchVideo } from './drive.ts';
 import { MetaError, verifyAccounts } from './meta.ts';
-import { publishLane } from './engine.ts';
+import { publishLane, youtubeLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
-import { cancelBatch, cancelPost, captionView, checkById, folderView, retime, schedule, state, UserError, type ScheduleInput } from './schedule.ts';
+import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/youtube.ts';
+import { readStats } from './winner.ts';
+import { cancelBatch, cancelPost, captionView, checkById, folderView, retime, schedule, state, toYoutube, UserError, youtubeAuto, type ScheduleInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30;
@@ -77,13 +79,17 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
       if (!res) return json({ error: 'No preview yet' }, 404);
       return new Response(res.body, { headers: { 'Content-Type': res.headers.get('Content-Type')!, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
     }
+    case 'GET watch': return json(await watchVideo(run, url.searchParams.get('id') ?? ''));
+    case 'POST cover': return json(await saveCover(run, url.searchParams.get('id') ?? '', new Uint8Array(await req.arrayBuffer())));
     // Same check as check-meta, but never restarts a stopped queue
-    case 'GET meta': return json(await verifyAccounts(run));
+    case 'GET meta': return json({ ...await verifyAccounts(run), ...await readStats(run) });
     case 'POST check': return json(await checkById(run, (await req.json<{ fileId: string }>()).fileId));
     case 'POST schedule': return json(await schedule(run, await req.json<ScheduleInput>()));
     case 'POST cancel': await cancelPost(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
     case 'POST cancel-batch': return json({ cancelled: await cancelBatch(run, (await req.json<{ id: string }>()).id) });
     case 'POST retime': { const b = await req.json<{ id: string; at: string }>(); await retime(run, b.id, b.at); return json({ ok: true }); }
+    case 'POST youtube-auto': await youtubeAuto(run, (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
+    case 'POST youtube-now': await toYoutube(run, String((await req.json<{ id: string }>()).id)); return json({ ok: true });
     // Read-only check of the Meta token and account IDs; restarts a stopped queue if all is well
     case 'POST check-meta': {
       const who = await verifyAccounts(run);
@@ -94,19 +100,23 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
   return json({ error: 'Not found' }, 404);
 }
 
-const PAGE_HEADERS = {
+const pageHeaders = (env: Env) => ({
   'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-};
-const notice = (text: string, status = 200) => new Response(
-  `<!doctype html><meta charset=utf-8><title>Google Drive</title><link rel=stylesheet href=/upload/app.css><main class=notice><p>${text.replace(/[<&]/g, c => `&#${c.charCodeAt(0)};`)}</p></main>`,
-  { status, headers: PAGE_HEADERS });
+  'Content-Security-Policy': `default-src 'self'; img-src 'self' blob:; media-src 'self' blob: ${env.WORKER_URL}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+});
+const notice = (env: Env, text: string, status = 200) => new Response(
+  `<!doctype html><meta charset=utf-8><title>Posting Studio</title><link rel=stylesheet href=/upload/app.css><main class=notice><p>${text.replace(/[<&]/g, c => `&#${c.charCodeAt(0)};`)}</p></main>`,
+  { status, headers: pageHeaders(env) });
 
 async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   const run = new Run(env, Date.now());
   if (path.startsWith('/media/')) return media(req, run, path);
+  if (path.startsWith('/watch/')) {
+    try { return await watch(req, run, path); }
+    catch (e) { console.error('watch', (e as Error).message); return new Response('Unavailable', { status: 502 }); }
+  }
   if (path.startsWith('/upload/api/')) {
     try { return await api(req, run, path.slice('/upload/api/'.length), url); }
     catch (e) {
@@ -117,21 +127,21 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ error: 'Something broke on the server. Try again.' }, 500);
     }
   }
-  if (path === '/upload/oauth/google/start') {
-    if (!await loggedIn(req, env)) return notice('Log in on the upload page first.', 401);
-    try { return Response.redirect(await connectUrl(run), 302); } catch (e) { return notice((e as Error).message, 400); }
+  if (path === '/upload/oauth/google/start' || path === '/upload/oauth/youtube/start') {
+    if (!await loggedIn(req, env)) return notice(env, 'Log in on the upload page first.', 401);
+    try { return Response.redirect(await (path.includes('youtube') ? youtubeConnectUrl : connectUrl)(run), 302); } catch (e) { return notice(env, (e as Error).message, 400); }
   }
   if (path === '/upload/oauth/google/callback') {
     // No login cookie here (Google returns to the Worker's own address); the one-time state proves who started it
-    const code = url.searchParams.get('code');
-    if (!code) return notice('Google sign-in was cancelled. You can close this tab.', 400);
-    try { await finishConnect(run, code, url.searchParams.get('state') ?? ''); }
-    catch (e) { return notice(e instanceof DriveError ? e.message : 'Connecting failed. Try again.', 400); }
+    const code = url.searchParams.get('code'), state = url.searchParams.get('state') ?? '';
+    if (!code) return notice(env, 'Google sign-in was cancelled. You can close this tab.', 400);
+    try { await (isYoutubeState(state) ? finishYoutube : finishConnect)(run, code, state); }
+    catch (e) { return notice(env, e instanceof DriveError ? e.message : 'Connecting failed. Try again.', 400); }
     return Response.redirect(`${env.SITE_URL || env.WORKER_URL}/upload`, 302);
   }
   if (path === '/upload' || path === '/upload/') {
     const page = await env.ASSETS.fetch(new URL('/upload/index.html', url));
-    return new Response(page.body, { status: page.status, headers: PAGE_HEADERS });
+    return new Response(page.body, { status: page.status, headers: pageHeaders(env) });
   }
   return new Response('Not found', { status: 404 });
 }
@@ -141,9 +151,10 @@ export default {
   async scheduled(event, env) {
     const now = event.scheduledTime;
     // Separate lanes: slow Drive answers never delay a post
-    const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16); // Together under the free plan's 50
-    const results = await Promise.allSettled([publishLane(publish), filesLane(files)]);
-    if (publish.ext + files.ext) console.log(`run: ${publish.ext + files.ext} requests, ${publish.sql + files.sql} queries`);
+    const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16), yt = new Run(env, now); // Together under the free plan's 50
+    const results = await Promise.allSettled([publishLane(publish), filesLane(files), youtubeLane(yt)]);
+    const ext = publish.ext + files.ext + yt.ext;
+    if (ext) console.log(`run: ${ext} requests, ${publish.sql + files.sql + yt.sql} queries`);
     for (const r of results) if (r.status === 'rejected') console.error('lane failed:', (r.reason as Error)?.message);
     if (new Date(now).getUTCHours() === 4 && new Date(now).getUTCMinutes() === 0) {
       await env.DB.prepare('DELETE FROM events WHERE at < ?').bind(now - 30 * 86_400_000).run();

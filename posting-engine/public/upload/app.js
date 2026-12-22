@@ -29,10 +29,10 @@ async function api(path, body) {
   return data;
 }
 
-// ---- UK time ----
-const uk = opts => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', ...opts });
-const dayTime = uk({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const isoParts = uk({ year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+// ---- Spanish time ----
+const spain = opts => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hourCycle: 'h23', ...opts });
+const dayTime = spain({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const isoParts = spain({ year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const when = ms => dayTime.format(ms).replace(/,(?=[^,]*$)/, '');
 function toInput(ms) {
   const p = Object.fromEntries(isoParts.formatToParts(ms).map(x => [x.type, x.value]));
@@ -118,8 +118,11 @@ function connections() {
   const d = state && !state.drive ? { error: 'Not connected yet.' } : drive;
   return [
     ['Google Drive', d && (d.error ? { on: false, text: d.error } : { on: true, text: `Connected. Last read ${when(d.at)}.` })],
-    ['Instagram', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected as @${m.instagram}.` })],
+    ['Instagram', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected as @${m.instagram}. ${m.views ? 'Views are tracked.' : 'The Meta key can\'t read views yet, so likes and comments decide which version is the best.'}` })],
     ['Facebook', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected to the ${m.page} Page.` })],
+    ['YouTube', state && (state.youtube.error ? { on: false, text: state.youtube.error }
+      : !state.youtube.channel ? { on: false, text: `Not connected yet. Sign in and pick ${state.youtube.wanted}.` }
+      : { on: true, text: `Connected to ${state.youtube.channel}. ${state.youtube.auto ? 'The best version of each new video goes there too.' : 'Automatic posting is off.'}` })],
   ];
 }
 const dot = c => h('span', { class: `dot ${!c ? '' : c.on ? 'on' : 'off'}` });
@@ -130,7 +133,13 @@ function renderConns() {
 }
 $('conns').onclick = () => ask({ body: [h('h2', {}, 'Connections'), h('ul', { class: 'rows' }, connections().map(([name, c]) => h('li', {}, dot(c),
   h('div', {}, h('h3', {}, name), h('p', {}, c?.text ?? 'Checking…')),
-  name === 'Google Drive' && c && !c.on && h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect'))))] });
+  name === 'Google Drive' && c && !c.on && h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect'),
+  name === 'YouTube' && c && !c.on && h('a', { class: 'btn small', href: '/upload/oauth/youtube/start' }, 'Connect'),
+  name === 'YouTube' && c?.on && h('button', { class: 'btn small', onclick: () => youtubeAuto(!state.youtube.auto) }, state.youtube.auto ? 'Turn off' : 'Turn on'))))] });
+async function youtubeAuto(on) {
+  try { await api('youtube-auto', { on }); await refresh(); toast(on ? 'The best version of each new video now goes to YouTube too.' : 'New videos no longer go to YouTube.'); $('conns').onclick(); }
+  catch (err) { toast(err.message); }
+}
 
 async function checkConns() {
   if (!state?.meta) { meta = null; return renderConns(); }
@@ -162,25 +171,28 @@ let picks = new Set(); // Ticked file IDs, always versions of one video
 let trials = new Set();
 let checks = new Map(); // fileId -> result, or 'loading'
 let captions = new Map(); // Drive file ID -> { caption, errors }, or 'loading'
-let drafts = new Map(); // video -> caption as edited on the page
+let drafts = new Map(); // capKey -> caption as edited on the page
 let opened = new Set(); // Videos whose versions are showing
 let nextStart = null;
 
-// Which uploads to show: a number of days, 'all', or one UK date. Every visit starts with the last 24 hours.
+// Which uploads to show: a number of days, 'all', or one Spanish date. Every visit starts with the last 24 hours.
 let range = '1';
 const RANGES = [['1', '24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
 const inRange = (x, r) => r === 'all' || (r.includes('-') ? toInput(x.uploaded).startsWith(r) : x.uploaded > Date.now() - r * 86_400_000);
-const shown = () => view.videos.filter(x => inRange(x, range));
+let query = ''; // Searching looks through every upload in the folder, whatever the dates
+const found = name => query.toLowerCase().split(/\s+/).every(word => name.toLowerCase().includes(word));
+const shown = () => view.videos.filter(x => query ? found(x.name) : inRange(x, range));
 const v1Of = base => view.videos.find(x => x.version === 1 && x.base === base);
 const chosen = () => view ? view.videos.filter(x => picks.has(x.id)) : [];
 const title = base => base.toUpperCase() || 'UNTITLED';
 const broken = x => checks.get(x.id) !== 'loading' && checks.get(x.id)?.errors.length > 0;
 
-function setRange(r) {
-  range = r;
+function setRange(r) { range = r; query = $('search').value = ''; refilter(); }
+$('search').oninput = e => { query = e.target.value.trim(); if (view) refilter(); };
+function refilter() {
   const list = shown();
   picks = new Set(list.filter(x => picks.has(x.id)).map(x => x.id)); // Nothing hidden stays ticked
-  opened = new Set(list.length ? [chosen()[0]?.base ?? list[0].base] : []);
+  opened = new Set(list.length && (!query || new Set(list.map(x => x.base)).size === 1) ? [chosen()[0]?.base ?? list[0].base] : []);
   renderFolder();
 }
 $('on-date').onchange = e => { if (view) setRange(e.target.value || '1'); };
@@ -205,6 +217,7 @@ async function open(keep = false) {
   const id = path.at(-1).id;
   crumbs();
   if (!keep) {
+    query = $('search').value = '';
     view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren();
     $('folder').replaceChildren(h('div', { class: 'card empty' }, 'Loading from Google Drive…'));
     renderComposer();
@@ -215,7 +228,7 @@ async function open(keep = false) {
     view = v; drive = { at: Date.now() };
     checks = new Map(); captions = new Map();
     picks = new Set(v.videos.filter(x => picks.has(x.id) && !x.used).map(x => x.id));
-    if (keep) renderFolder(); else setRange(range);
+    if (keep || query) renderFolder(); else setRange(range);
     runChecks();
   } catch (err) {
     drive = { error: err.message };
@@ -224,10 +237,10 @@ async function open(keep = false) {
   } finally { renderConns(); }
 }
 
-/** Checks the ticked videos, and the v1 that would go to Facebook. */
+/** Checks the ticked videos. */
 async function runChecks() {
   const v = view, on = chosen();
-  const todo = [...new Set([...on, ...on.map(x => v1Of(x.base))])].filter(x => x && !checks.has(x.id));
+  const todo = on.filter(x => !checks.has(x.id));
   if (!todo.length) return;
   for (const x of todo) checks.set(x.id, 'loading');
   renderPicks();
@@ -251,14 +264,18 @@ const thumbUrl = id => `/upload/api/thumb?id=${encodeURIComponent(id)}`;
 
 function renderFolder() {
   const v = view, out = [];
-  $('on-date').value = range.includes('-') ? range : '';
-  $('ranges').replaceChildren(...(v.videos.length ? RANGES : []).map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(range === r), onclick: () => setRange(r) },
+  $('on-date').value = !query && range.includes('-') ? range : '';
+  $('ranges').replaceChildren(...(v.videos.length ? RANGES : []).map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(!query && range === r), onclick: () => setRange(r) },
     label, h('small', { class: 'num' }, String(v.videos.filter(x => inRange(x, r)).length)))));
-  if (v.folders.length) out.push(h('div', { class: 'folders' }, v.folders.map(f => h('button', { class: 'btn small', onclick: () => { path.push(f); open(); } }, icon('folder'), f.name))));
+  const folders = v.folders.filter(f => found(f.name));
+  if (folders.length) out.push(h('div', { class: 'folders' }, folders.map(f => h('button', { class: 'btn small', onclick: () => { path.push(f); open(); } }, icon('folder'), f.name))));
 
   const list = shown();
   if (!v.videos.length) {
     if (!v.folders.length) out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, 'This folder is empty')));
+  } else if (!list.length && query) {
+    out.push(h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing here called “${query}”`), h('p', {}, 'Search looks at the file names in this folder.'),
+      h('button', { class: 'btn', onclick: () => { setRange(range); $('search').focus(); } }, 'Clear search')));
   } else if (!list.length) {
     const last = v.videos[0], span = range.includes('-') ? 'on that day' : range === '1' ? 'in the last 24 hours' : `in the last ${range} days`;
     out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, `No reels uploaded ${span}`),
@@ -267,6 +284,16 @@ function renderFolder() {
   } else for (const base of new Set(list.map(x => x.base))) out.push(videoCard(base, list.filter(x => x.base === base)));
   $('folder').replaceChildren(...out);
   renderPicks();
+}
+
+/** Every version should have its own cover and caption: says how far this video is. */
+function kitTag(group, word, own, shared) {
+  const n = group.filter(own).length, Word = word[0].toUpperCase() + word.slice(1);
+  const [text, good] = n === group.length ? [n > 1 ? `${n} different ${word}s` : `${Word} ready`, true]
+    : n ? [`${n} of ${group.length} have their own ${word}`, false]
+    : !shared ? [`No ${word}`, false]
+    : group.length > 1 ? [`Same ${word} for all`, false] : [`${Word} ready`, true];
+  return h('span', { class: `tag ${good ? 'good' : 'warn'}` }, text);
 }
 
 function videoCard(base, group) {
@@ -285,8 +312,8 @@ function videoCard(base, group) {
     h('p', { class: 'dim num' }, `${plural(group.length, 'version')}, ${when(group[0].uploaded)}`),
     h('div', { class: 'tags' },
       h('span', { class: 'tag pick', id: `picked-${group[0].id}`, hidden: true }),
-      h('span', { class: `tag ${kit.captionId ? 'good' : 'warn'}` }, kit.captionId ? 'Caption ready' : 'No caption'),
-      h('span', { class: `tag ${kit.thumb ? 'good' : 'warn'}` }, kit.thumb ? 'Cover ready' : 'No cover'),
+      kitTag(group, 'caption', x => x.ownCaption, kit.captionId),
+      kitTag(group, 'cover', x => x.ownThumb, kit.thumb),
       left.length < group.length && h('span', { class: 'tag' }, `${group.length - left.length} posted or queued`))),
   icon('down'));
   return h('article', { class: 'card video' }, h('header', {}, toggle,
@@ -302,7 +329,7 @@ function tile(x) {
   return h('li', { class: 'tile' },
     h('label', { class: 'pick' },
       h('input', { type: 'checkbox', id: `on-${x.id}`, 'aria-label': x.name, onchange: e => pick([x], e.target.checked) }),
-      picture(previewUrl(x), h('span', { class: 'box' }, icon('check')), h('span', { class: 'name' }, name)),
+      picture(x.ownThumb ? thumbUrl(x.ownThumb) : previewUrl(x), h('span', { class: 'box' }, icon('check')), h('span', { class: 'name' }, name)),
       h('span', { class: 'info num', id: `info-${x.id}` })),
     h('button', { type: 'button', class: 'trial', id: `trial-${x.id}`, title: 'Post as a trial reel: only people who don\'t follow you see it', onclick: () => {
       if (trials.has(x.id)) trials.delete(x.id); else trials.add(x.id);
@@ -327,7 +354,7 @@ function renderPicks() {
       $(`trial-${x.id}`).disabled = !box.checked;
       $(`trial-${x.id}`).setAttribute('aria-pressed', String(trials.has(x.id)));
       $(`info-${x.id}`).replaceChildren(
-        h('span', {}, c === 'loading' ? 'Checking…' : [info && `${Math.round(info.duration)}s`, mb(x.size), x.ownThumb && 'own cover'].filter(Boolean).join(', ')),
+        h('span', {}, c === 'loading' ? 'Checking…' : [info && `${Math.round(info.duration)}s`, mb(x.size), ].filter(Boolean).join(', ')),
         ...(x.used ? [h('span', {}, x.used.status === 'posted' ? `Posted ${when(x.used.published_at)}` : 'In the queue')] : []),
         ...(broken(x) ? c.errors.map(e => h('span', { class: 'bad' }, e)) : []),
         ...(c && c !== 'loading' && !x.used ? c.warnings.map(e => h('span', { class: 'warn' }, e)) : []));
@@ -338,6 +365,12 @@ function renderPicks() {
 
 // ---- Schedule ----
 let composing; // The video the form was last filled for
+let looking; // The ticked version whose cover and caption are showing
+const capFile = x => x.ownCaption ?? view.kits[x.base].captionId;
+const capKey = x => x.ownCaption ? x.id : x.base; // Versions without a caption file of their own share one text
+const capText = x => drafts.get(capKey(x)) ?? captions.get(capFile(x))?.caption ?? '';
+const coverSrc = x => { const t = view.kits[x.base].thumb; return x.ownThumb ? thumbUrl(x.ownThumb) : t && !t.errors.length ? thumbUrl(t.id) : ''; };
+const short = x => x.version ? `Version ${x.version}` : x.name.replace(/\.[^.]+$/, '');
 const timing = () => document.querySelector('[name=timing]:checked').value;
 
 function renderJump() {
@@ -355,13 +388,16 @@ function renderComposer() {
   $('form').hidden = !list.length;
   if (!list.length) { composing = undefined; return; }
 
-  const kit = view.kits[base], c = captions.get(kit.captionId), box = $('caption');
-  if (kit.captionId && !c) {
+  list.sort((a, b) => (a.version ?? 999) - (b.version ?? 999));
+  const kit = view.kits[base], box = $('caption');
+  for (const id of new Set(list.map(capFile))) if (id && !captions.get(id)) {
     const v = view;
-    captions.set(kit.captionId, 'loading');
-    api(`caption?id=${encodeURIComponent(kit.captionId)}`).catch(e => ({ caption: '', errors: [e.message] }))
-      .then(r => { if (view === v) { captions.set(kit.captionId, r); renderComposer(); } });
+    captions.set(id, 'loading');
+    api(`caption?id=${encodeURIComponent(id)}`).catch(e => ({ caption: '', errors: [e.message] }))
+      .then(r => { if (view === v) { captions.set(id, r); renderComposer(); } });
   }
+  const x = list.find(v => v.id === looking) ?? list[0], c = captions.get(capFile(x));
+  looking = x.id;
   if (composing !== base) {
     composing = base;
     $('result').replaceChildren();
@@ -369,7 +405,16 @@ function renderComposer() {
       $('start').value = toInput(nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000);
     }
   }
-  const text = drafts.get(base) ?? c?.caption ?? '';
+  const text = capText(x), sharing = list.filter(v => capKey(v) === capKey(x));
+  $('cap-label').textContent = list.length === 1 ? 'Caption' : sharing.length === list.length ? 'Caption for all' : sharing.length > 1 ? `Caption for ${sharing.length} versions` : `Caption for ${short(x).toLowerCase()}`;
+  const seen = JSON.stringify(list.map(v => [v.id, coverSrc(v)]));
+  if ($('strip').dataset.seen !== seen) {
+    $('strip').dataset.seen = seen;
+    $('strip').replaceChildren(...list.map(v => h('li', {}, h('button', { type: 'button', id: `look-${v.id}`, 'aria-label': short(v), onclick: () => { looking = v.id; renderComposer(); } },
+      coverSrc(v) && h('img', { src: coverSrc(v), alt: '' }), h('span', {}, String(v.version ?? '?'))))));
+  }
+  $('strip').hidden = list.length < 2;
+  for (const v of list) $(`look-${v.id}`).setAttribute('aria-pressed', String(v === x));
   if (box.value !== text) box.value = text;
   box.placeholder = c === 'loading' ? 'Loading the caption…' : 'Write the caption here';
   $('cap-count').textContent = `${text.length}/2200`;
@@ -378,47 +423,63 @@ function renderComposer() {
   $('c-title').textContent = title(base);
   const nTrial = list.filter(x => trials.has(x.id)).length;
   $('c-count').textContent = `${plural(list.length, 'reel')}${nTrial ? `, ${nTrial} as trial` : ''}`;
-  const src = kit.thumb && !kit.thumb.errors.length ? thumbUrl(kit.thumb.id) : '';
+  const src = coverSrc(x);
   if ($('cover').dataset.src !== src) {
     $('cover').dataset.src = src;
     $('cover').replaceChildren(src ? h('img', { src, alt: 'Cover' }) : 'No cover yet');
   }
+  const without = list.filter(v => !v.ownThumb).length;
+  $('make').textContent = !without ? (list.length > 1 ? 'Remake thumbnails' : 'Remake thumbnail') : without > 1 ? `Make ${without} thumbnails` : 'Make thumbnail';
   $('kit-notes').replaceChildren(...[
-    !kit.thumb && h('p', { class: 'warn' }, `Add ${title(base)}.jpg to the Drive folder for a cover. Without one Instagram picks a frame itself.`),
-    ...(kit.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
-    ...(kit.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)),
-    ...(drafts.has(base) ? [] : c?.errors ?? []).map(e => h('p', { class: 'bad' }, e))].filter(Boolean));
+    !src && !kit.thumb && h('p', { class: 'warn' }, 'No thumbnail yet. Without one Instagram picks a frame itself.'),
+    repeats(list, coverSrc, 'cover'), repeats(list, v => capText(v).trim(), 'caption'),
+    ...(x.ownThumb ? [] : kit.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
+    ...(x.ownThumb ? [] : kit.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)),
+    ...(drafts.has(capKey(x)) ? [] : c?.errors ?? []).map(e => h('p', { class: 'bad' }, e))].filter(Boolean));
 
   const peak = timing() === 'peak', gap = Number($('gap').value), first = $('start').value;
   $('gap-box').hidden = peak;
-  $('start-label').textContent = peak ? 'Starting from (UK time)' : 'First post (UK time)';
-  $('when-note').textContent = peak ? 'Uses the next free slots at 15:00, 17:00, 19:00, 21:00 and 23:00.'
+  $('start-label').textContent = peak ? 'Starting from (Spanish time)' : 'First post (Spanish time)';
+  $('when-note').textContent = peak ? 'Uses the next free slots at 16:00, 18:00, 20:00, 22:00 and 00:00.'
     : list.length > 1 && gap > 0 && first ? `${first.slice(11)} first, then one every ${plural(gap, 'minute')}. All ${list.length} take ${plural((list.length - 1) * gap, 'minute')}.` : '';
 
-  const loading = list.some(x => checks.get(x.id) === 'loading');
-  $('go').disabled = loading || !text.trim();
-  $('go').textContent = loading ? 'Checking the videos…' : !text.trim() ? 'Add a caption first' : `Schedule ${plural(list.length, 'reel')}${state?.dry ? ' (practice)' : ''}`;
-  const v1 = v1Of(base), vc = v1 && checks.get(v1.id), cover = v1 && (v1.ownThumb || src);
+  const loading = list.some(v => checks.get(v.id) === 'loading' || captions.get(capFile(v)) === 'loading'), blank = list.find(v => !capText(v).trim());
+  $('go').disabled = Boolean(loading || blank);
+  $('go').textContent = loading ? 'Checking the videos…' : blank ? (capKey(blank) === base ? 'Add a caption first' : `${short(blank)} needs a caption`) : `Schedule ${plural(list.length, 'reel')}${state?.dry ? ' (practice)' : ''}`;
+  const fits = list.filter(v => coverSrc(v) && !checks.get(v.id)?.facebook?.length), long = list.map(v => checks.get(v.id)?.facebook?.[0]).find(Boolean);
   const [fb, bad] = kit.onFacebook ? ['Facebook already has this video.']
-    : !v1 ? ['There is no version 1 here, so nothing goes to Facebook.', true]
-    : !cover ? ['Not going to Facebook: it needs a cover.', true]
-    : vc && vc !== 'loading' && vc.facebook.length ? [`Not going to Facebook: ${vc.facebook.join('; ')}.`, true]
-    : ['Version 1 also goes to Facebook, 1 hour after the first Instagram post.'];
-  $('summary').textContent = fb;
+    : !fits.length ? [`Not going to Facebook: ${long ?? 'it needs a thumbnail'}.`, true]
+    : [list.length > 1 ? '1 hour after the last post, the version with the most views also goes to Facebook.' : 'It also goes to Facebook, 1 hour after Instagram.'];
+  $('summary').textContent = state?.youtube.auto ? `${fb} YouTube gets the best version too, at the same time, unless it already has this video.` : fb;
   $('summary').className = bad ? 'hint warn' : 'hint';
 }
 
-$('caption').oninput = e => { drafts.set(composing, e.target.value); renderComposer(); };
+/** Instagram should never get the same cover or text twice for one video. */
+function repeats(list, of, word) {
+  const groups = Map.groupBy(list.filter(of), of);
+  const same = [...groups.values()].filter(g => g.length > 1).flat();
+  return same.length > 0 && h('p', { class: 'warn' }, same.length === list.length ? `All ${list.length} versions have the same ${word}.` : `Same ${word} on versions ${same.map(v => v.version ?? '?').join(', ')}.`);
+}
+$('caption').oninput = e => { const x = chosen().find(v => v.id === looking); if (x) drafts.set(capKey(x), e.target.value); renderComposer(); };
+$('make').onclick = async () => {
+  const list = chosen().sort((a, b) => (a.version ?? 999) - (b.version ?? 999)), todo = list.some(x => !x.ownThumb) ? list.filter(x => !x.ownThumb) : list;
+  try {
+    const { openMaker } = await import('/upload/maker.js');
+    openMaker({
+      title: title(list[0].base), h, api, canSave: () => state?.canSave, videos: todo.map(x => ({ id: x.id, label: short(x), version: x.version })), source: (v1Of(list[0].base) ?? list[0]).id,
+      saved: (id, thumb) => { const x = view?.videos.find(v => v.id === id); if (x) { x.ownThumb = thumb; renderFolder(); } },
+    });
+  } catch (err) { toast(err.message); }
+};
 $('clear').onclick = () => { picks.clear(); renderPicks(); };
-$('gap').value = localStorage.gap ?? '30';
-document.querySelector(`[name=timing][value=${localStorage.timing === 'gap' ? 'gap' : 'peak'}]`).checked = true;
+$('gap').value = 1;
 for (const el of [$('gap'), $('start'), ...document.querySelectorAll('[name=timing]')]) el.oninput = renderComposer;
 
 $('form').onsubmit = async e => {
   e.preventDefault();
   const body = {
     folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: timing() === 'peak', autoShift: $('shift').checked,
-    caption: $('caption').value, items: chosen().map(x => ({ fileId: x.id, trial: trials.has(x.id) })),
+    items: chosen().map(x => ({ fileId: x.id, trial: trials.has(x.id), caption: capText(x) })),
   };
   $('result').replaceChildren();
   $('go').disabled = true;
@@ -430,10 +491,9 @@ $('form').onsubmit = async e => {
 };
 async function send(body) {
   const r = await api('schedule', body);
-  if (!body.peak) localStorage.gap = body.gapMinutes;
-  localStorage.timing = body.peak ? 'peak' : 'gap';
-  picks.clear(); trials.clear(); drafts.delete(composing); $('start').value = '';
-  toast(`Scheduled ${plural(r.count, 'reel')}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, UK time.${r.facebook ? ` ${r.facebook}` : ''}`);
+  for (const x of chosen()) drafts.delete(capKey(x));
+  picks.clear(); trials.clear(); $('start').value = '';
+  toast(`Scheduled ${plural(r.count, 'reel')}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, Spanish time.${r.facebook ? ` ${r.facebook}` : ''}`);
   await refresh();
   await open(true);
   showTab('queue');
@@ -447,27 +507,33 @@ const STATUS = {
 };
 const OPEN = ['waiting', 'scheduled', 'preparing', 'ready'];
 
+const PLATFORM = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' };
 function postRow(p) {
   const [label, tone] = STATUS[p.status];
-  const detail = p.status === 'waiting' ? '1 hour after the first Instagram post'
+  const detail = p.status === 'waiting' ? '1 hour after the last Instagram post'
     : p.status === 'preparing' ? 'being processed' : p.status === 'ready' ? 'ready to go' : '';
   const at = p.published_at ?? p.due_at;
   const canMove = ['scheduled', 'preparing', 'ready', 'failed', 'blocked'].includes(p.status);
   return h('li', { class: 'post' },
     h('time', { class: 'num' }, at ? when(at) : ''),
     h('div', {},
-      h('span', {}, `${p.platform === 'instagram' ? 'Instagram' : 'Facebook'}: ${p.file_name}${p.trial ? ' (trial)' : ''}`),
-      h('small', {}, h('span', { class: `status ${tone}` }, label), detail && `, ${detail}`,
+      h('span', {}, `${PLATFORM[p.platform]}: ${p.status === 'waiting' ? 'the version with the most views' : p.file_name}${p.trial ? ' (trial)' : ''}`),
+      h('small', {}, h('span', { class: `status ${tone}` }, label), detail && `, ${detail}`, p.views != null ? `, ${p.views.toLocaleString('en-GB')} views` : p.likes != null && `, ${p.likes.toLocaleString('en-GB')} likes and comments`,
         p.permalink && ' ', p.permalink && h('a', { href: p.permalink, target: '_blank', rel: 'noreferrer' }, 'Open')),
       p.error && p.status !== 'posted' && h('small', { class: 'bad' }, p.error),
       p.note && h('small', { class: 'warn' }, p.note)),
     h('div', { class: 'acts' },
+      p.platform !== 'youtube' && p.status === 'posted' && state.youtube.channel && !state.posts.some(x => x.batch_id === p.batch_id && x.platform === 'youtube' && !['failed', 'cancelled', 'skipped', 'blocked'].includes(x.status))
+        && h('button', { class: 'link', onclick: () => ask({
+          text: `Post ${p.file_name} on YouTube now? It goes public on ${state.youtube.channel}.`, ok: 'Post on YouTube',
+          onOk: async () => { await api('youtube-now', { id: p.id }); await refresh(); toast('On its way to YouTube. This takes a few minutes.'); },
+        }) }, 'Post on YouTube'),
       canMove && h('button', { class: 'link', onclick: () => ask({
         text: p.file_name, ok: ['failed', 'blocked'].includes(p.status) ? 'Try again then' : 'Move', time: toInput(Math.max(p.due_at ?? 0, Date.now() + 20 * 60_000)),
         onOk: async at => { await api('retime', { id: p.id, at }); await refresh(); },
       }) }, ['failed', 'blocked'].includes(p.status) ? 'Retry' : 'Change time'),
       OPEN.includes(p.status) && h('button', { class: 'link', onclick: () => ask({
-        text: `Cancel ${p.file_name} on ${p.platform === 'instagram' ? 'Instagram' : 'Facebook'}?`, ok: 'Cancel post',
+        text: `Cancel ${p.file_name} on ${PLATFORM[p.platform]}?`, ok: 'Cancel post',
         onOk: async () => { await api('cancel', { id: p.id }); await refresh(); },
       }) }, 'Cancel')));
 }
@@ -481,19 +547,20 @@ async function refresh() {
   if (s.driveError) drive = { error: s.driveError };
   renderConns();
 
-  $('usage').textContent = `Last 24 hours: Instagram ${s.usage.instagram.join('/')}, Facebook ${s.usage.facebook.join('/')}`;
+  $('usage').textContent = `Last 24 hours: Instagram ${s.usage.instagram.join('/')}, Facebook ${s.usage.facebook.join('/')}, YouTube ${s.usage.youtube.join('/')}`;
   $('banners').replaceChildren(...[
     s.paused && h('div', { class: 'banner stop' }, h('p', {}, `The queue is stopped. ${s.paused}`), h('button', { class: 'btn small', onclick: resume }, 'Check and resume')),
     (!s.drive || s.driveError) && h('div', { class: 'banner stop' }, h('p', {}, s.driveError ?? 'Google Drive is not connected.'), h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect Google Drive')),
+    s.youtube.error && h('div', { class: 'banner stop' }, h('p', {}, s.youtube.error), h('a', { class: 'btn small', href: '/upload/oauth/youtube/start' }, 'Connect YouTube')),
     !s.meta && !s.dry && h('div', { class: 'banner stop' }, h('p', {}, 'Instagram and Facebook are not connected, so nothing can be posted.')),
-    s.dry && h('div', { class: 'banner' }, h('p', {}, 'Practice mode: you can schedule, but nothing is sent to Instagram or Facebook.')),
+    s.dry && h('div', { class: 'banner' }, h('p', {}, 'Practice mode: you can schedule, but nothing is sent to Instagram, Facebook or YouTube.')),
   ].filter(Boolean));
 
   const groups = new Map();
   for (const p of s.posts) groups.set(p.batch_id, [...(groups.get(p.batch_id) ?? []), p]);
-  // Videos with something left to do first, then the finished ones
-  const busy = g => g.some(p => OPEN.includes(p.status) || p.status === 'publishing');
-  const sorted = [...groups.values()].sort((a, b) => busy(b) - busy(a)), left = s.posts.filter(p => OPEN.includes(p.status)).length;
+  // Newest first, for the videos and for the posts inside each one. A post without a time yet (Facebook, YouTube) comes after the rest, so it is the newest.
+  const time = p => p.published_at ?? p.due_at ?? Infinity, last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
+  const sorted = [...groups.values()].map(g => [...g].reverse().sort((a, b) => (time(a) === time(b) ? 0 : time(b) - time(a)))).sort((a, b) => last(b) - last(a)), left = s.posts.filter(p => OPEN.includes(p.status)).length;
   $('queue-count').hidden = !left;
   $('queue-count').textContent = left;
   $('queue').replaceChildren(...(sorted.length ? sorted.map(g => h('div', { class: 'group' },
@@ -507,7 +574,7 @@ async function refresh() {
 
   // The next video defaults to starting one gap after the last one in the queue
   const due = s.posts.filter(p => p.platform === 'instagram' && OPEN.includes(p.status)).map(p => p.due_at);
-  nextStart = due.length ? Math.max(...due) + Number(localStorage.gap ?? 30) * 60_000 : null;
+  nextStart = due.length ? Math.max(...due) + 60_000 : null;
 
   $('log').replaceChildren(...(s.events.length ? s.events.map(e => h('li', { class: e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : '' }, h('time', { class: 'dim' }, when(e.at)), h('span', {}, e.message)))
     : [h('li', {}, 'Nothing has happened yet.')]));

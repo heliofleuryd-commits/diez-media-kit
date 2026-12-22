@@ -1,5 +1,5 @@
 import { getSetting, putSetting, type Env, type Run } from './env.ts';
-import { decrypt, encrypt, randomToken } from './crypto.ts';
+import { decrypt, encrypt, randomToken, safeEqual, sign } from './crypto.ts';
 import { probe, type VideoInfo } from './mp4.ts';
 
 export class DriveError extends Error {
@@ -8,7 +8,7 @@ export class DriveError extends Error {
 }
 
 export interface DriveFile {
-  id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; createdTime?: string;
+  id: string; name: string; mimeType: string; size?: string; md5Checksum?: string; createdTime?: string; parents?: string[];
   imageMediaMetadata?: { width?: number; height?: number };
 }
 interface TokenAnswer { access_token?: string; refresh_token?: string; scope?: string; expires_in?: number; error?: string }
@@ -17,11 +17,11 @@ const FOLDER = 'application/vnd.google-apps.folder';
 const GDOC = 'application/vnd.google-apps.document';
 const FIELDS = 'id,name,mimeType,size,md5Checksum,createdTime,imageMediaMetadata(width,height)';
 const api = (env: Env) => env.GOOGLE_API_BASE || 'https://www.googleapis.com';
-const callback = (env: Env) => `${env.WORKER_URL}/upload/oauth/google/callback`;
+export const googleCallback = (env: Env) => `${env.WORKER_URL}/upload/oauth/google/callback`;
 
 let cached: { token: string; until: number; for: string } | null = null;
 
-async function askToken(run: Run, params: Record<string, string>): Promise<{ status: number; j: TokenAnswer }> {
+export async function askToken(run: Run, params: Record<string, string>): Promise<{ status: number; j: TokenAnswer }> {
   const { env } = run;
   const res = await run.fetch(env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -38,8 +38,9 @@ export async function connectUrl(run: Run) {
   const state = randomToken();
   await run.batch([putSetting(run, 'google_state', `${state}.${Date.now() + 10 * 60_000}`)]);
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: callback(env), response_type: 'code',
-    scope: 'https://www.googleapis.com/auth/drive.readonly', access_type: 'offline', prompt: 'consent', state,
+    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: googleCallback(env), response_type: 'code',
+    // Reads everything; drive.file only adds files of its own (the covers made on the page), and can't change or delete Diez's
+    scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file', access_type: 'offline', prompt: 'consent', state,
   })}`;
 }
 
@@ -47,11 +48,12 @@ export async function finishConnect(run: Run, code: string, state: string) {
   const [want, until] = (await getSetting(run, 'google_state') ?? '').split('.');
   if (!want || want !== state || Number(until) < Date.now()) throw new DriveError('This sign-in link expired. Press Connect Google Drive again.');
   await run.exec("DELETE FROM settings WHERE key = 'google_state'"); // One use only
-  const { status, j } = await askToken(run, { code, redirect_uri: callback(run.env), grant_type: 'authorization_code' });
+  const { status, j } = await askToken(run, { code, redirect_uri: googleCallback(run.env), grant_type: 'authorization_code' });
   if (!j.refresh_token) throw new DriveError(`Google didn't return a long-term sign-in (${j.error ?? status}).`);
   if (j.scope && !j.scope.includes('drive.readonly')) throw new DriveError('Tick the Google Drive permission on the Google screen, then try again.');
   cached = null;
   await run.batch([
+    putSetting(run, 'google_save', j.scope?.includes('drive.file') ? '1' : ''),
     putSetting(run, 'google_refresh', await encrypt(run.env.GOOGLE_CLIENT_SECRET!, j.refresh_token)),
     run.stmt("DELETE FROM settings WHERE key = 'drive_error'"),
   ]);
@@ -120,13 +122,19 @@ export function assertId(id: unknown): string {
   return id;
 }
 
+/** Covers and captions may sit in this subfolder, so the folder itself holds only videos. */
+const KIT_FOLDER = 'thumbnails';
+const isKitFolder = (f: DriveFile) => f.mimeType === FOLDER && f.name.trim().toLowerCase() === KIT_FOLDER;
+
 export async function folderContents(run: Run, id: string) {
   const files = await list(run, `'${assertId(id)}' in parents`);
+  const kit = files.find(isKitFolder);
+  if (kit) files.push(...(await list(run, `'${kit.id}' in parents`)).filter(f => f.mimeType !== FOLDER && !f.mimeType.startsWith('video/')));
   const named = (...names: string[]) => (f: DriveFile) => names.includes(f.name.trim().toLowerCase());
   return {
-    folders: files.filter(f => f.mimeType === FOLDER),
+    folders: files.filter(f => f.mimeType === FOLDER && !isKitFolder(f)),
     videos: files.filter(f => f.mimeType.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name)),
-    images: files.filter(f => f.mimeType === 'image/jpeg'),
+    images: files.filter(f => f.mimeType === 'image/jpeg').sort((a, b) => (b.createdTime ?? '').localeCompare(a.createdTime ?? '')), // A newer cover replaces an older one
     texts: files.filter(f => /\.txt$/i.test(f.name) && (f.mimeType === 'text/plain' || f.mimeType === GDOC)),
     thumb: files.find(f => named('thumb.jpg', 'thumb.jpeg')(f) && f.mimeType === 'image/jpeg') ?? null,
     // A caption saved through Claude's Drive connector can arrive as a Google Doc
@@ -157,6 +165,45 @@ export async function preview(run: Run, id: string): Promise<Response | null> {
   return res.ok && res.headers.get('Content-Type')?.startsWith('image/') ? res : null;
 }
 
+// ---- Covers made on the page ----
+/** Saves a cover as NAME 7.jpg, in the thumbnails folder if there is one, else beside its video. Always a new file, so a post that is already queued keeps the cover it has. */
+export async function saveCover(run: Run, videoId: string, jpg: Uint8Array) {
+  if (jpg.length > 4e6 || jpg[0] !== 0xff || jpg[1] !== 0xd8) throw new DriveError('That is not a JPG under 4 MB.');
+  const { name, parents } = await (await get(run, `files/${assertId(videoId)}?fields=name,parents&supportsAllDrives=true`)).json<DriveFile>();
+  const kit = parents?.[0] ? (await list(run, `'${parents[0]}' in parents and mimeType = '${FOLDER}' and name = '${KIT_FOLDER}'`))[0] : null;
+  const cut = `diez${randomToken()}`, meta = { name: `${name.replace(/\.[^.]+$/, '').trim()}.jpg`, parents: kit ? [kit.id] : parents, mimeType: 'image/jpeg' };
+  const res = await run.fetch(`${api(run.env)}/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name`, {
+    method: 'POST', headers: { Authorization: `Bearer ${await accessToken(run)}`, 'Content-Type': `multipart/related; boundary=${cut}` },
+    body: new Blob([`--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${cut}\r\nContent-Type: image/jpeg\r\n\r\n`, jpg, `\r\n--${cut}--`]),
+  });
+  const j = await res.json<{ id?: string; name?: string; error?: { message?: string } }>().catch(() => null);
+  if (!res.ok || !j?.id) throw new DriveError(`Google Drive did not save the cover: ${j?.error?.message ?? res.status}`);
+  return { id: j.id, name: j.name };
+}
+
+/** A link to watch one video for 3 hours, straight from the Worker, and its keyframes. */
+export async function watchVideo(run: Run, id: string) {
+  const f = await fileMeta(run, id);
+  if (!f.mimeType.startsWith('video/') || !Number(f.size)) throw new DriveError('That is not a video.');
+  const keys: number[] = [];
+  await inspect(run, f, keys);
+  const key = `${f.id}.${f.size}.${run.now + 3 * 3_600_000}`;
+  return { url: `${run.env.WORKER_URL}/watch/${key}.${await sign(run.env.GOOGLE_CLIENT_SECRET!, `watch:${key}`)}`, keys };
+}
+const PIECE = 3_000_000; // Jumping through a video only needs a little around each spot
+export async function watch(req: Request, run: Run, path: string): Promise<Response> {
+  const [, key, id, size, until, sig] = path.match(/^\/watch\/(([\w-]+)\.(\d+)\.(\d+))\.([0-9a-f]{64})$/) ?? [];
+  if (!key || req.method !== 'GET' || Number(until) < run.now || !await safeEqual(sig, await sign(run.env.GOOGLE_CLIENT_SECRET!, `watch:${key}`))) return new Response('Not found', { status: 404 });
+  const total = Number(size), m = req.headers.get('Range')?.match(/^bytes=(\d+)-(\d*)$/), start = Number(m?.[1] ?? 0);
+  if (start >= total) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+  const end = Math.min(total, start + PIECE, m?.[2] ? Number(m[2]) + 1 : total) - 1;
+  const body = await downloadRange(run, id, start, end - start + 1, total);
+  return new Response(body, { status: 206, headers: {
+    'Content-Type': 'video/mp4', 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': run.env.SITE_URL, 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  } });
+}
+
 export const download = (run: Run, id: string) => get(run, `files/${assertId(id)}?alt=media&supportsAllDrives=true`);
 
 /** Streams one slice of a file; the body is never held in memory. */
@@ -166,12 +213,12 @@ export async function downloadRange(run: Run, id: string, offset: number, length
   return res.body;
 }
 
-export async function inspect(run: Run, f: DriveFile): Promise<VideoInfo> {
+export async function inspect(run: Run, f: DriveFile, keys?: number[]): Promise<VideoInfo> {
   const size = Number(f.size ?? 0);
   if (!size || !f.md5Checksum) throw new DriveError('still uploading to Drive, or empty');
   return probe(size, async (offset, length) => {
     const buf = new Uint8Array(await new Response(await downloadRange(run, f.id, offset, length, size)).arrayBuffer());
     if (buf.length !== length) throw new DriveError('Google Drive sent an incomplete answer');
     return buf;
-  });
+  }, keys);
 }

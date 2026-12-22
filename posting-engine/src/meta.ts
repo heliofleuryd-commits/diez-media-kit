@@ -2,22 +2,28 @@ import type { Run } from './env.ts';
 
 /**
  * token: the access token is dead. limit: the 24h posting limit. restricted: Meta flagged or limited the account.
- * network: no usable answer. other: anything else.
+ * rate: too many API requests in the last hour, clears by itself. network: no usable answer. other: anything else.
  */
 export class MetaError extends Error {
-  readonly kind: 'token' | 'limit' | 'restricted' | 'network' | 'other';
+  readonly kind: 'token' | 'limit' | 'restricted' | 'rate' | 'network' | 'other';
   constructor(message: string, kind: MetaError['kind'] = 'other') { super(message); this.kind = kind; }
   /** Affects every post, so the queue has to stop. */
   get stopsQueue() { return this.kind === 'token' || this.kind === 'restricted'; }
+  /** Says nothing about this post, so it must never cost the post a try. */
+  get notThePost() { return this.stopsQueue || this.kind === 'rate'; }
 }
 
 interface GraphError { message?: string; code?: number; error_subcode?: number; error_user_msg?: string }
+
+/** App, user, Page and Instagram request limits. */
+const RATE_CODES = [4, 17, 32, 613, 80001, 80002];
 
 export function toMetaError(e: GraphError, status: number): MetaError {
   const sub = e.error_subcode;
   const kind = e.code === 190 ? 'token'
     : sub === 2207042 ? 'limit'
-    : sub === 2207050 || sub === 2207051 || e.code === 368 ? 'restricted' : 'other';
+    : sub === 2207050 || sub === 2207051 || e.code === 368 ? 'restricted'
+    : RATE_CODES.includes(e.code ?? 0) ? 'rate' : 'other';
   const text = e.error_user_msg || e.message || `HTTP ${status}`;
   return new MetaError(`${text} (Meta code ${e.code ?? status}${sub ? `/${sub}` : ''})`, kind);
 }

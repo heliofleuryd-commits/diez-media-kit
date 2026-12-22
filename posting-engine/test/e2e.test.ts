@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { Fakes, md5, mp4 } from './fakes.ts';
 import { PASSWORD, startWorker, type Worker } from './worker.ts';
-import { toLondon } from '../src/time.ts';
+import { toSpain } from '../src/time.ts';
 
 const MIN = 60_000, DAY = 86_400_000;
 const f = new Fakes();
@@ -24,7 +24,7 @@ function video(name: string, versions: number, o: Parameters<typeof mp4>[0] = {}
 }
 type V = ReturnType<typeof video>;
 const plan = (v: V, start: number, o: object = {}) =>
-  w.call('schedule', { folderId: v.id, items: v.files.map(x => ({ fileId: x.id })), startAt: toLondon(start), gapMinutes: 10, ...o });
+  w.call('schedule', { folderId: v.id, items: v.files.map(x => ({ fileId: x.id })), startAt: toSpain(start), gapMinutes: 10, ...o });
 const posts = async (v: V) => (await w.call('state')).data.posts.filter((p: any) => p.folder_id === v.id);
 const statuses = async (v: V) => (await posts(v)).map((p: any) => `${p.platform[0]}:${p.status}`).sort().join(' ');
 const livePosts = (v: V) => f.media.filter(m => m.caption === v.caption);
@@ -63,9 +63,10 @@ describe('posting engine', () => {
     assert.match((await plan(video('SOON', 1), Date.now() + 5 * MIN)).data.error, /15 minutes/);
   });
 
-  test('normal run: Instagram on time, Facebook once, one hour later, then the links close', async () => {
+  test('normal run: Instagram on time, an hour after the last one the best version goes to Facebook, then the links close', async () => {
     const v = video('HAPPY', 3, { size: 40_000_000 }), at = slot();
     const items = v.files.map((x, i) => ({ fileId: x.id, trial: i === 1 }));
+    f.views[md5(v.files[2].data)] = 900; f.views[md5(v.files[0].data)] = 400;
     f.driveBreaks = 1; // Drive drops the connection once, mid-file: Meta must not get half a video
     assert.equal((await plan(v, at, { items })).status, 200);
     assert.match((await plan(v, at, { items })).data.error, /already in the queue/);
@@ -83,9 +84,14 @@ describe('posting engine', () => {
       assert.equal(c.params.trial_params, i === 1 ? '{"graduation_strategy":"MANUAL"}' : undefined);
     });
     assert.equal(fbPosts(v).length, 0);
-    await run(at + 60 * MIN, at + 65 * MIN);
-    assert.deepEqual(fbPosts(v).map(p => [(p.at - at) / MIN, p.cover]), [[60, true]]);
-    assert.equal(f.fb.get(fbPosts(v)[0].id)!.sha, md5(v.files[0].data), 'Facebook got v1');
+    await run(at + 60 * MIN, at + 79 * MIN);
+    assert.equal(fbPosts(v).length, 0, 'not before the last one had its hour');
+    await run(at + 80 * MIN, at + 88 * MIN);
+    assert.deepEqual(fbPosts(v).map(p => p.cover), [true]);
+    assert.ok((fbPosts(v)[0].at - at) / MIN <= 84);
+    assert.equal(f.fb.get(fbPosts(v)[0].id)!.sha, md5(v.files[2].data), 'Facebook got the version with the most views');
+    assert.deepEqual((await posts(v)).filter((p: any) => p.platform === 'instagram').map((p: any) => p.views), [400, 0, 900]);
+    assert.match((await posts(v)).at(-1).note, /900 views/);
     assert.equal(await statuses(v), 'f:posted i:posted i:posted i:posted');
     assert.match((await posts(v))[0].permalink, /instagram\.com\/reel/);
     assert.match((await posts(v)).at(-1).permalink, /^https:\/\/www\.facebook\.com\/reel\//);
@@ -105,12 +111,12 @@ describe('posting engine', () => {
     const r = await plan(none, at);
     assert.equal(r.status, 200);
     assert.match(r.data.cover, /picks the cover/);
-    assert.match(r.data.facebook, /no usable thumbnail/);
+    assert.match(r.data.facebook, /needs a thumbnail/);
     f.files.find(x => x.parent === tags.id && x.name === 'caption.txt')!.data = new TextEncoder().encode('TAGS title\n\n#GTA6 #Shorts #ViceCity');
     tags.caption = 'TAGS title\n\n#GTA6 #Shorts #ViceCity';
     await plan(changed, at); await plan(tags, at);
     f.files.find(x => x.parent === changed.id && x.name === 'thumb.jpg')!.data = new Uint8Array(6000).fill(8);
-    await run(at - 92 * MIN, at + 65 * MIN);
+    await run(at - 92 * MIN, at + 70 * MIN);
     for (const v of [none, changed]) {
       assert.equal(livePosts(v).length, 1);
       assert.equal(f.containers.get(livePosts(v)[0].container)!.params.cover_url, undefined);
@@ -144,7 +150,7 @@ describe('posting engine', () => {
     assert.equal(kits.nothing.captionId, null);
     assert.match((await plan({ id, files: [bare], caption: '' }, at)).data.problems.join(), /NOTHING\.txt/);
     for (const v of [a, b]) { const r = await plan(v, at); assert.equal(r.status, 200); assert.equal(r.data.facebook, null); }
-    await run(at - 92 * MIN, at + 65 * MIN);
+    await run(at - 92 * MIN, at + 70 * MIN);
     for (const v of [a, b]) {
       assert.equal(livePosts(v).length, 1); assert.equal(fbPosts(v).length, 1);
       const sent = f.containers.get(livePosts(v)[0].container)!.params;
@@ -153,6 +159,45 @@ describe('posting engine', () => {
       assert.deepEqual(Object.keys(sent).filter(k => /ai_gen|paid|branded|trial/.test(k)), []);
     }
     assert.equal((await w.call(`folder?id=${id}`)).data.kits['bp rolls'].onFacebook, true);
+  });
+
+  test('each version gets its own cover and caption; one without files uses the shared ones', async () => {
+    const id = f.folder('OWN KITS', root), at = slot(), text = (s: string) => new TextEncoder().encode(s);
+    const files = [1, 2, 3].map(n => f.add(id, `FOCUS MODE ${n}.mp4`, mp4({ seed: ++seed % 250, size: 100_000 + seed })));
+    for (const n of ['', ' 1', ' 2']) {
+      f.add(id, `FOCUS MODE${n}.jpg`, new Uint8Array(5000).fill(++seed), 'image/jpeg');
+      f.add(id, `FOCUS MODE${n}.txt`, text(`own kit${n}`), 'text/plain');
+    }
+    const seen = (await w.call(`folder?id=${id}`)).data;
+    assert.deepEqual(seen.videos.filter((v: any) => v.ownCaption && v.ownThumb).map((v: any) => v.version).sort(), [1, 2]);
+    const go = (items: object[]) => w.call('schedule', { folderId: id, items, startAt: toSpain(at), gapMinutes: 10 });
+    assert.match((await go([{ fileId: files[0].id }, { fileId: files[1].id, caption: '#a '.repeat(31) }])).data.problems.join(), /FOCUS MODE 2\.mp4: .*31 hashtags/);
+    const r = await go([{ fileId: files[0].id }, { fileId: files[1].id, caption: 'typed for 2' }, { fileId: files[2].id }]);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    f.views[md5(files[1].data)] = 70; f.canReadViews = false; // Likes decide until the key can read views
+    await run(at - 27 * MIN, at + 90 * MIN);
+    f.canReadViews = true;
+    const mine = f.media.filter(m => ['own kit 1', 'typed for 2', 'own kit'].includes(m.caption));
+    assert.deepEqual(mine.map(m => m.caption), ['own kit 1', 'typed for 2', 'own kit']);
+    assert.equal(new Set(mine.map(m => f.containers.get(m.container)!.params.cover_url)).size, 3, 'three different covers');
+    assert.equal(f.fbPosts.filter(m => m.description === 'typed for 2').length, 1, 'Facebook gets the caption of the best version');
+  });
+
+  test('covers and captions can sit in a thumbnails folder', async () => {
+    const v = video('TIDY', 2, {}, { thumb: false, caption: false }), at = slot(), kit = f.folder('thumbnails', v.id);
+    const pics = [1, 2].map(n => f.add(kit, `TIDY ${n}.jpg`, new Uint8Array(5000).fill(20 + n), 'image/jpeg'));
+    const texts = [1, 2].map(n => f.add(kit, `TIDY ${n}.txt`, `Tidy title ${n} in GTA 6\n\n#gta6`, 'text/plain'));
+    const view = (await w.call(`folder?id=${v.id}`)).data;
+    assert.deepEqual(view.folders, [], 'the folder is not listed as videos');
+    for (const [i, file] of v.files.entries()) {
+      const x = view.videos.find((x: any) => x.id === file.id);
+      assert.deepEqual([x.ownThumb, x.ownCaption], [pics[i].id, texts[i].id]);
+    }
+    assert.equal((await plan(v, at)).status, 200);
+    await run(at - 95 * MIN, at + 12 * MIN);
+    const live = f.media.filter(m => m.caption.startsWith('Tidy title'));
+    assert.deepEqual(live.map(m => m.caption.split('\n')[0]), ['Tidy title 1 in GTA 6', 'Tidy title 2 in GTA 6']);
+    assert.ok(live.every(m => f.containers.get(m.container)!.params.cover_url));
   });
 
   test('a caption written on the page wins over the file; previews and the quiet Meta check work', async () => {
@@ -165,16 +210,16 @@ describe('posting engine', () => {
     assert.deepEqual([a, b].map((_, i) => f.media.filter(m => m.caption === ['My own words\n#gta6', 'Only typed'][i]).length), [1, 1]);
     const pic = await w.fetch(`preview?id=${a.files[0].id}`);
     assert.deepEqual([pic.status, pic.headers.get("content-type")], [200, "image/svg+xml"]);
-    assert.deepEqual((await w.call('meta')).data, { page: 'Diez', instagram: 'diez.gg' });
+    assert.deepEqual((await w.call('meta')).data, { page: 'Diez', instagram: 'diez.gg', views: true });
   });
 
   test('peak times: free slots only', async () => {
     const a = video('PEAKA', 2), b = video('PEAKB', 2), at = slot(); // noon UTC
     assert.equal((await plan(a, at, { peak: true })).status, 200);
     assert.equal((await plan(b, at, { peak: true })).status, 200);
-    const at2 = async (v: V) => (await posts(v)).filter((p: any) => p.platform === 'instagram').map((p: any) => toLondon(p.due_at).slice(11));
-    assert.deepEqual(await at2(a), ['15:00', '17:00']);
-    assert.deepEqual(await at2(b), ['19:00', '21:00']);
+    const at2 = async (v: V) => (await posts(v)).filter((p: any) => p.platform === 'instagram').map((p: any) => toSpain(p.due_at).slice(11));
+    assert.deepEqual(await at2(a), ['16:00', '18:00']);
+    assert.deepEqual(await at2(b), ['20:00', '22:00']);
     for (const v of [a, b]) await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
   });
 
@@ -208,12 +253,12 @@ describe('posting engine', () => {
     const calls = f.publishCalls.length;
     await run(at - 30 * MIN, at + 12 * MIN);
     assert.equal(f.publishCalls.length - calls, 4);
-    assert.equal(await statuses(once), 'f:scheduled i:posted');
+    assert.equal(await statuses(once), 'f:waiting i:posted');
     assert.equal(await statuses(twice), 'f:skipped i:failed');
     // Retry by hand: posts, and Facebook comes back to life
     const p = (await posts(twice)).find((x: any) => x.platform === 'instagram');
     const at2 = at + 120 * MIN;
-    assert.equal((await w.call('retime', { id: p.id, at: toLondon(at2) })).status, 200);
+    assert.equal((await w.call('retime', { id: p.id, at: toSpain(at2) })).status, 200);
     await run(at + 60 * MIN, at2 + 70 * MIN);
     assert.equal(await statuses(twice), 'f:posted i:posted');
     assert.equal(livePosts(twice).length, 1);
@@ -222,7 +267,7 @@ describe('posting engine', () => {
   test('a video Instagram can\'t process, or never finishes, fails and never publishes', async () => {
     const bad = video('BADPROC', 1), slow = video('SLOW', 1), stuck = video('STUCK', 1), at = slot();
     f.behave[bad.caption] = { processingError: true };
-    f.behave[slow.caption] = { slowPolls: 32 };
+    f.behave[slow.caption] = { slowPolls: 10 };
     f.behave[stuck.caption] = { neverReady: true };
     for (const v of [bad, slow, stuck]) await plan(v, at);
     await run(at - 30 * MIN, at + 35 * MIN);
@@ -276,18 +321,44 @@ describe('posting engine', () => {
     assert.equal(livePosts(v).length, 2);
   });
 
+  test('12 posts a minute apart need few Meta requests, and a request limit only delays them', async () => {
+    const v = video('CALM', 12), at = slot();
+    assert.equal((await plan(v, at, { gapMinutes: 1 })).status, 200);
+    let calls = f.metaCalls.length;
+    await run(at - 95 * MIN, at + 12 * MIN);
+    assert.equal(livePosts(v).length, 12);
+    assert.deepEqual(livePosts(v).map(m => (m.at - at) / MIN), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    calls = f.metaCalls.length - calls;
+    assert.ok(calls <= 130, `${calls} requests`);
+
+    const slow = video('SLOWDOWN', 4), at2 = slot();
+    assert.equal((await plan(slow, at2, { gapMinutes: 1 })).status, 200);
+    await run(at2 - 95 * MIN, at2);
+    assert.equal(livePosts(slow).length, 1);
+    f.rateLimited = true;
+    calls = f.metaCalls.length;
+    await run(at2 + MIN, at2 + 45 * MIN);
+    assert.ok(f.metaCalls.length - calls <= 25, `${f.metaCalls.length - calls} requests while limited`);
+    f.rateLimited = false;
+    await run(at2 + 46 * MIN, at2 + 60 * MIN);
+    assert.equal(livePosts(slow).length, 4, 'late, but all out, once each');
+    assert.equal((await posts(slow)).filter((p: any) => p.status === 'posted').length, 4);
+  });
+
   test('cancel and change time', async () => {
     const v = video('EDIT', 3), at = slot();
     await plan(v, at);
     const [a, b] = await posts(v);
     await run(at - 30 * MIN, at - 5 * MIN);
     assert.equal((await w.call('cancel', { id: a.id })).status, 200);
-    assert.equal((await w.call('retime', { id: b.id, at: toLondon(at + 40 * MIN) })).status, 200);
+    assert.equal((await w.call('retime', { id: b.id, at: toSpain(at + 40 * MIN) })).status, 200);
     await run(at - 4 * MIN, at + 45 * MIN);
     assert.deepEqual(livePosts(v).map(m => (m.at - at) / MIN), [20, 40]);
     assert.equal((await w.call('cancel', { id: b.id })).status, 400);
-    await run(at + 46 * MIN, at + 85 * MIN);
-    assert.deepEqual(fbPosts(v).map(m => (m.at - at) / MIN), [80], 'one hour after the first post that went out');
+    await run(at + 46 * MIN, at + 99 * MIN);
+    assert.equal(fbPosts(v).length, 0);
+    await run(at + 100 * MIN, at + 108 * MIN);
+    assert.equal(fbPosts(v).length, 1, 'one hour after the last post that went out');
   });
 
   test('Drive problems: changed file fails, over 90s skips Facebook only', async () => {
@@ -310,7 +381,7 @@ describe('posting engine', () => {
   test('a busy stretch: 40 posts a minute apart all go out, within the free plan\'s limits', async () => {
     const v = video('BUSY', 40), at = slot();
     await plan(v, at, { gapMinutes: 1 });
-    await run(at - 95 * MIN, at + 65 * MIN);
+    await run(at - 95 * MIN, at + 108 * MIN);
     const late = livePosts(v).map((m, i) => (m.at - at) / MIN - i);
     assert.equal(late.length, 40);
     assert.deepEqual([...new Set(late)], [0], 'every one on its minute');
@@ -337,9 +408,96 @@ describe('posting engine', () => {
     assert.equal((await fetch(u)).status, 404);
   });
 
+  test('covers made on the page: saved beside the video, the newest wins, and the video can be watched', async () => {
+    const v = video('MAKER', 2), id = v.files[1].id, jpg = Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3, 250]);
+    const cookie = 'admin_token=good.admin.token';
+    const save = (body: Uint8Array, headers = {}) => fetch(`${w.url}/upload/api/cover?id=${id}`, { method: 'POST', headers: { cookie, 'X-Diez': '1', ...headers }, body });
+    assert.equal((await save(jpg, { 'X-Diez': '' })).status, 400);
+    assert.equal((await save(jpg, { cookie: '' })).status, 401);
+    assert.equal((await save(new TextEncoder().encode('nope'))).status, 502);
+    f.add(v.id, 'MAKER 2.jpg', new Uint8Array(9), 'image/jpeg').created = Date.now() - DAY;
+    const made = await (await save(jpg)).json() as { id: string; name: string };
+    assert.equal(made.name, 'MAKER 2.jpg');
+    assert.deepEqual(f.files.find(x => x.id === made.id)!.data, jpg);
+    const seen = (await w.call(`folder?id=${v.id}`)).data.videos.find((x: any) => x.id === id);
+    assert.equal(seen.ownThumb, made.id);
+
+    const { url, keys } = (await w.call(`watch?id=${id}`)).data;
+    assert.deepEqual(keys, [], 'this file lists no keyframes');
+    const part = await fetch(url, { headers: { Range: 'bytes=100-' } });
+    assert.equal(part.status, 206);
+    assert.equal(md5(new Uint8Array(await part.arrayBuffer())), md5(v.files[1].data.subarray(100)));
+    assert.equal((await fetch(url.slice(0, -1) + (url.endsWith('0') ? '1' : '0'))).status, 404);
+    assert.equal((await fetch(url.replace(id, v.files[0].id))).status, 404);
+  });
+
+  test('YouTube: only the gaming channel connects; the winner goes there with title, cover and #Shorts, once', async () => {
+    const connect = async () => {
+      const s = await fetch(`${w.url}/upload/oauth/youtube/start`, { redirect: 'manual', headers: { cookie: 'admin_token=good.admin.token' } });
+      const to = new URL(s.headers.get('location')!);
+      assert.equal(to.searchParams.get('scope'), 'https://www.googleapis.com/auth/youtube');
+      return fetch(`${to.searchParams.get('redirect_uri')}?code=yt&state=${to.searchParams.get('state')}`);
+    };
+    const yt = async () => (await w.call('state')).data.youtube;
+    assert.equal((await fetch(`${w.url}/upload/oauth/youtube/start`)).status, 401);
+    assert.equal((await fetch(`${w.url}/upload/oauth/google/callback?code=yt&state=yt-guess`)).status, 400);
+    assert.equal((await w.call('youtube-auto', { on: true })).status, 400);
+    f.ytChannel = 'FOOTBALL';
+    const no = await connect();
+    assert.equal(no.status, 400);
+    assert.match(await no.text(), /channel FOOTBALL.*only posts to DIEZ/);
+    assert.equal((await yt()).channel, null);
+    f.ytChannel = 'YTGAMING';
+    assert.equal((await connect()).status, 200);
+    assert.match((await yt()).channel, /YTGAMING/);
+
+    // Connected, but automatic posting is off: nothing goes there until it is sent by hand
+    const off = video('YTOFF', 2), at0 = slot();
+    await plan(off, at0);
+    await run(at0 - 30 * MIN, at0 + 80 * MIN);
+    assert.equal(await statuses(off), 'f:posted i:posted i:posted');
+    assert.equal(f.yt.size, 0);
+    const fbRow = (await posts(off)).find((p: any) => p.platform === 'facebook');
+    assert.equal((await w.call('youtube-now', { id: 'x' })).status, 400);
+    assert.equal((await w.call('youtube-now', { id: (await posts(off))[0].id })).status, 200, 'any posted version can be sent');
+    assert.equal((await w.call('youtube-now', { id: fbRow.id })).status, 400, 'once per video');
+    const hand = (await posts(off)).find((p: any) => p.platform === 'youtube');
+    await w.call('cancel', { id: hand.id });
+
+    assert.equal((await w.call('youtube-auto', { on: true })).status, 200);
+    const v = video('YTWIN', 2, { size: 150_000_000 }), long = video('YTLONG', 1, { seconds: 107 }), at = slot();
+    f.views[md5(v.files[1].data)] = 500;
+    f.ytBreaks = 1; // The upload breaks off halfway and goes on from there
+    await plan(v, at); await plan(long, at);
+    await run(at - 95 * MIN, at + 69 * MIN);
+    assert.equal([...f.yt.values()].filter(x => x.snippet.title.startsWith('YTWIN')).length, 0, 'not before the hour');
+    await run(at + 70 * MIN, at + 85 * MIN);
+    assert.equal(await statuses(v), 'f:posted i:posted i:posted y:posted');
+    assert.equal(await statuses(long), 'i:posted y:posted', 'too long for Facebook, fine as a Short');
+    const [x, ...more] = [...f.yt.values()].filter(x => x.snippet.title === 'YTWIN title');
+    assert.equal(more.length, 0);
+    assert.equal(md5(x.got), md5(v.files[1].data), 'the exact file, and the same version as Facebook');
+    assert.equal(f.fb.get(fbPosts(v)[0].id)!.sha, md5(x.got));
+    assert.equal(x.snippet.description, 'YTWIN title\n\n#gta6\n\n#Shorts');
+    assert.equal(x.snippet.categoryId, '20');
+    assert.equal(x.cover, md5(new Uint8Array(5000).fill(7)));
+    assert.deepEqual([x.status.privacyStatus, x.status.selfDeclaredMadeForKids, x.status.containsSyntheticMedia], ['public', false, false]);
+    assert.ok((x.publicAt! - at) / MIN <= 80);
+    assert.match((await posts(v)).find((p: any) => p.platform === 'youtube').permalink, /youtube\.com\/shorts\/Y/);
+
+    // A refused cover doesn't cost the post; a dead sign-in says so and leaves the rest alone
+    const bare = video('YTCOVER', 1), at2 = slot();
+    f.ytCoverFails = true;
+    await plan(bare, at2); await run(at2 - 30 * MIN, at2 + 75 * MIN);
+    f.ytCoverFails = false;
+    assert.equal(await statuses(bare), 'f:posted i:posted y:posted');
+    assert.match((await posts(bare)).find((p: any) => p.platform === 'youtube').note, /thumbnail not set/);
+    await w.call('youtube-auto', { on: false });
+  });
+
   test('no token in the logs, and the fakes saw nothing unexpected', async () => {
     const all = w.log() + JSON.stringify((await w.call('state')).data);
-    for (const secret of ['system-token', 'page-token', 'drive-access', 'csecret']) {
+    for (const secret of ['system-token', 'page-token', 'drive-access', 'csecret', 'yt-access', 'yt-refresh']) {
       // wrangler prints the --var names and values it was started with, so only look at lines our code wrote
       const ours = all.split('\n').filter(l => !l.includes('env.'));
       assert.ok(!ours.some(l => l.includes(secret)), secret);

@@ -1,9 +1,9 @@
-import { FB_LIMIT, IG_LIMIT, DAY, MIN, getSetting, isDry, type PostRow, type Run } from './env.ts';
+import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
 import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile } from './drive.ts';
 import { randomToken } from './crypto.ts';
 import type { VideoInfo } from './mp4.ts';
-import { checkCaption, checkFacebook, checkInstagram, checkThumb, parseVersion, peak24h, stem } from './rules.ts';
-import { parseLondon, peakTimes } from './time.ts';
+import { checkCaption, checkFacebook, checkInstagram, checkThumb, checkYoutube, parseVersion, peak24h, stem } from './rules.ts';
+import { parseSpain, peakTimes } from './time.ts';
 
 /** A message for Diez, not a crash. */
 export class UserError extends Error {
@@ -36,13 +36,16 @@ export async function checkVideo(run: Run, f: DriveFile): Promise<Check> {
 export const checkById = async (run: Run, id: unknown) => checkVideo(run, await fileMeta(run, assertId(id)));
 
 type Folder = Awaited<ReturnType<typeof folderContents>>;
-/** "FOCUS MODE.jpg" and "FOCUS MODE.txt" belong to every FOCUS MODE version; thumb.jpg and caption.txt to the whole folder. */
+/** "FOCUS MODE 7.jpg" and "FOCUS MODE 7.txt" belong to that version, "FOCUS MODE.jpg" and "FOCUS MODE.txt" to every version
+ *  without its own; thumb.jpg and caption.txt to the whole folder. */
 const named = (files: DriveFile[], base: string) => base ? files.find(f => stem(f.name).trim().toLowerCase() === base) ?? null : null;
 const coverOf = (c: Folder, base: string) => named(c.images, base) ?? c.thumb;
 const captionOf = (c: Folder, base: string) => named(c.texts, base) ?? c.caption;
 
 const thumbFor = (video: DriveFile, images: DriveFile[], shared: DriveFile | null) =>
   images.find(i => stem(i.name).toLowerCase() === stem(video.name).toLowerCase() || i.name.toLowerCase() === `${video.name.toLowerCase()}.jpg`) ?? shared;
+
+const ownCaption = (video: DriveFile, c: Folder) => named(c.texts, stem(video.name).trim().toLowerCase());
 
 /** A single unnumbered video counts as v1. */
 function withVersions(videos: DriveFile[]) {
@@ -74,7 +77,7 @@ export async function folderView(run: Run, id: string) {
     folders: c.folders.sort((a, b) => uploaded(b) - uploaded(a)).map(f => ({ id: f.id, name: f.name })),
     videos: videos.sort((a, b) => uploaded(b.f) - uploaded(a.f)).map(({ f, base, version }) => ({
       id: f.id, name: f.name, base, version, uploaded: uploaded(f), size: Number(f.size ?? 0),
-      ownThumb: thumbFor(f, c.images, null)?.id ?? null,
+      ownThumb: thumbFor(f, c.images, null)?.id ?? null, ownCaption: ownCaption(f, c)?.id ?? null,
       used: used.find(u => u.video_md5 === f.md5Checksum) ?? null,
     })),
     kits: Object.fromEntries([...new Set(videos.map(v => v.base))].map(b => [b, kit(b)])),
@@ -88,11 +91,11 @@ export async function captionView(run: Run, id: string) {
 
 // ---- Scheduling ----
 export interface ScheduleInput {
-  folderId: string; items: { fileId: string; trial?: boolean }[];
+  folderId: string; items: { fileId: string; trial?: boolean; caption?: string }[];
   startAt: string; gapMinutes?: number;
   /** Use the default peak times from startAt on, instead of a fixed gap. */
   peak?: boolean;
-  /** Written on the page. Empty or missing: use the caption file in Drive. */
+  /** For every version whose item has no caption. Both empty: use the caption files in Drive. */
   caption?: string; autoShift?: boolean; confirm?: boolean;
 }
 
@@ -106,7 +109,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const gap = Number(input.gapMinutes);
   if (!input.peak && (!Number.isInteger(gap) || gap < 1 || gap > 1440)) throw new UserError('The gap must be 1 to 1440 minutes.');
   let start: number;
-  try { start = parseLondon(String(input.startAt)); } catch (e) { throw new UserError((e as Error).message); }
+  try { start = parseSpain(String(input.startAt)); } catch (e) { throw new UserError((e as Error).message); }
   if (start < run.now + LEAD) throw new UserError('The first post must be at least 15 minutes from now, so the videos can be prepared.');
   if (start > run.now + 180 * DAY) throw new UserError('The first post is more than 6 months away.');
 
@@ -117,11 +120,27 @@ export async function schedule(run: Run, input: ScheduleInput) {
   if (picked.length !== new Set(items.map(i => i.fileId)).size) throw new UserError('Some ticked files are no longer in this folder. Reload it.');
 
   const problems: string[] = [];
-  const base = picked[0].base, words = captionOf(c, base), cover = coverOf(c, base);
-  const written = typeof input.caption === 'string' ? input.caption.replace(/\r\n?/g, '\n').trim() : '';
-  if (!words && !written) problems.push(`No caption: ${base.toUpperCase() || 'caption'}.txt or caption.txt is missing from this folder.`);
-  const caption = written || (words ? await readCaption(run, words) : '');
-  if (caption || words) problems.push(...checkCaption(caption));
+  const base = picked[0].base, cover = coverOf(c, base);
+  const typed = (s: unknown) => typeof s === 'string' ? s.replace(/\r\n?/g, '\n').trim() : '';
+  const files = new Map<string, string>(); // One read per caption file
+  const captionFor = async (f: DriveFile) => {
+    const written = typed(items.find(i => i.fileId === f.id)?.caption) || typed(input.caption);
+    if (written) return written;
+    const file = ownCaption(f, c) ?? captionOf(c, base);
+    if (!file) return null;
+    if (!files.has(file.id)) files.set(file.id, await readCaption(run, file));
+    return files.get(file.id)!;
+  };
+  const captions = new Map<string, string>();
+  const wrong = new Map<string, string[]>(); // problem -> files, so a shared caption is reported once
+  for (const v of picked) {
+    const text = await captionFor(v.f);
+    captions.set(v.f.id, text ?? '');
+    for (const e of text === null ? [`No caption: ${base.toUpperCase() || 'caption'}.txt or caption.txt is missing from this folder.`] : checkCaption(text)) {
+      wrong.set(e, [...wrong.get(e) ?? [], v.f.name]);
+    }
+  }
+  for (const [e, names] of wrong) problems.push(names.length === picked.length ? e : `${names.join(', ')}: ${e}`);
 
   const thumbs = new Map<string, DriveFile>();
   const noThumb: string[] = [];
@@ -130,7 +149,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
     if (t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
   }
 
-  // One caption and one thumbnail per video, so a second video in here would get the wrong ones
+  // The shared caption and cover belong to one video, so a second video in here would get the wrong ones
   if (new Set(picked.map(v => v.base)).size > 1) problems.push('The ticked files are versions of different videos. Schedule one video at a time.');
   if (new Set(picked.map(v => v.f.md5Checksum)).size < picked.length) problems.push('Two of the ticked files are identical.');
 
@@ -142,21 +161,24 @@ export async function schedule(run: Run, input: ScheduleInput) {
   for (const d of dupes) problems.push(`${d.file_name} is already ${d.status === 'posted' ? 'posted' : 'in the queue'}.`);
   if (problems.length) throw new UserError(problems);
 
-  // ---- Facebook: v1 only, once per video ----
-  const ones = all.filter(v => v.version === 1 && v.base === base);
+  // ---- Facebook: once per video, the version that does best on Instagram (winner.ts). Until then the row holds the first that fits. ----
   let fb: typeof all[number] | null = null, fbNote = '';
-  if (!ones.length) fbNote = 'no v1 in this folder';
-  else if (ones.length > 1) fbNote = 'more than one file is called v1';
-  else {
-    const one = ones[0];
-    const taken = await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND (unique_key = ? OR video_md5 = ?)`,
-      dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`, one.f.md5Checksum);
-    const check = await checkVideo(run, one.f);
-    const thumb = thumbFor(one.f, c.images, cover);
-    if (taken) fbNote = 'already posted or queued there';
-    else if (check.facebook.length || !check.info) fbNote = check.facebook.join('; ') || check.errors.join(' ');
-    else if (!thumb || checkThumb({ size: Number(thumb.size ?? 0) }).errors.length) fbNote = 'v1 has no usable thumbnail';
-    else { fb = one; thumbs.set(one.f.id, thumb); }
+  if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
+  else for (const v of picked) {
+    const bad = (await checkVideo(run, v.f)).facebook;
+    if (!bad.length && thumbs.has(v.f.id)) { fb = v; break; }
+    fbNote ||= bad.join('; ') || 'it needs a thumbnail';
+  }
+
+  // ---- YouTube: the same version as Facebook. A video too long for Facebook can still be a Short. ----
+  let yt: typeof all[number] | null = null;
+  if (await getSetting(run, 'youtube_auto') && await getSetting(run, 'youtube_refresh')
+    && !await run.first(`SELECT 1 FROM posts WHERE ${ACTIVE} AND unique_key = ?`, `${prefix}yt:${folderId}:${base}`)) {
+    yt = fb;
+    if (!yt) for (const v of picked) {
+      const { info } = await checkVideo(run, v.f);
+      if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
+    }
   }
 
   // ---- 24-hour limits ----
@@ -168,14 +190,14 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const over: string[] = [];
   const igPeak = peak24h(on('instagram'), times);
   if (igPeak > IG_LIMIT) over.push(`This puts ${igPeak} Instagram posts in one 24-hour stretch. The limit is ${IG_LIMIT}, so ${igPeak - IG_LIMIT} will ${input.autoShift ? 'move to the next free slot' : 'be blocked'}.`);
-  if (fb && peak24h(on('facebook'), [times[0] + 60 * MIN]) > FB_LIMIT) over.push(`Facebook's limit of ${FB_LIMIT} Reels in 24 hours would be passed too.`);
+  if (fb && peak24h(on('facebook'), [times.at(-1)! + 60 * MIN]) > FB_LIMIT) over.push(`Facebook's limit of ${FB_LIMIT} Reels in 24 hours would be passed too.`);
   if (over.length && !input.confirm) throw new UserError(over, true);
 
   // ---- Save, all or nothing ----
   const batchId = crypto.randomUUID();
   const assets = new Map<string, string>();
   const stmts = [run.stmt('INSERT INTO batches (id, folder_id, video_name, caption, auto_shift, dry_run, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    batchId, folderId, new Set(all.map(v => v.base)).size > 1 ? base.toUpperCase() : name, caption, input.autoShift ? 1 : 0, dry ? 1 : 0, run.now)];
+    batchId, folderId, new Set(all.map(v => v.base)).size > 1 ? base.toUpperCase() : name, captions.get(picked[0].f.id)!, input.autoShift ? 1 : 0, dry ? 1 : 0, run.now)];
   const asset = (f: DriveFile, kind: 'video' | 'thumb') => {
     let id = assets.get(f.id);
     if (!id) {
@@ -187,12 +209,13 @@ export async function schedule(run: Run, input: ScheduleInput) {
   };
   const post = (platform: string, v: typeof all[number], key: string, trial: boolean, due: number | null, status: string) => {
     const video = asset(v.f, 'video'), t = thumbs.get(v.f.id), thumb = t ? asset(t, 'thumb') : video; // See hasThumb()
-    stmts.push(run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now));
+    stmts.push(run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      crypto.randomUUID(), batchId, platform, v.version, v.f.name, prefix + key, v.f.md5Checksum, video, thumb, trial ? 1 : 0, due, status, dry ? 1 : 0, run.now, captions.get(v.f.id)!));
   };
   picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}`, items.find(x => x.fileId === v.f.id)?.trial === true, times[i], 'scheduled'));
   if (fb) post('facebook', fb, `fb:${folderId}:${base}`, false, null, 'waiting');
+  if (yt) post('youtube', yt, `yt:${folderId}:${base}`, false, null, 'waiting');
   try { await run.batch(stmts); }
   catch (e) {
     if (/UNIQUE/.test((e as Error).message)) throw new UserError('One of these was just scheduled already. Reload the page.');
@@ -216,11 +239,11 @@ export const cancelBatch = (run: Run, batchId: string) =>
 /** Moves a post, or gives a failed or blocked one another go. */
 export async function retime(run: Run, id: string, at: string) {
   let due: number;
-  try { due = parseLondon(String(at)); } catch (e) { throw new UserError((e as Error).message); }
+  try { due = parseSpain(String(at)); } catch (e) { throw new UserError((e as Error).message); }
   const p = await run.first<PostRow & { dry_run: number; video_asset_id: string; thumb_asset_id: string }>('SELECT * FROM posts WHERE id = ?', id);
   if (!p) throw new UserError('Post not found.');
   if (Boolean(p.dry_run) !== isDry(run.env)) throw new UserError('This post is from the other mode (dry run or live).');
-  if (p.status === 'waiting') throw new UserError('Facebook gets its time once the first Instagram post is out.');
+  if (p.status === 'waiting') throw new UserError('This gets the best version, 1 hour after the last Instagram post.');
   const again = p.status === 'failed' || p.status === 'blocked';
   if (!again && !['scheduled', 'preparing', 'ready'].includes(p.status)) throw new UserError('This post can\'t be moved any more.');
   if (due < run.now + (p.status === 'ready' ? 2 * MIN : LEAD)) throw new UserError(`Pick a time at least ${p.status === 'ready' ? 2 : 15} minutes from now.`);
@@ -240,11 +263,42 @@ export async function retime(run: Run, id: string, at: string) {
   if (!moved[0].meta.changes) throw new UserError('It changed a moment ago. Reload and try again.');
 }
 
+// ---- YouTube ----
+/** Whether new videos go to YouTube too. */
+export async function youtubeAuto(run: Run, on: boolean) {
+  if (on && !await getSetting(run, 'youtube_refresh')) throw new UserError('Connect YouTube first.');
+  await run.batch([putSetting(run, 'youtube_auto', on ? '1' : '')]);
+}
+
+/** Sends one posted version to YouTube as well, now. Still only one version per video. */
+export async function toYoutube(run: Run, id: string) {
+  const dry = isDry(run.env) ? 1 : 0;
+  if (!await getSetting(run, 'youtube_refresh')) throw new UserError('Connect YouTube first.');
+  const p = await run.first<PostRow & { video_md5: string; video_asset_id: string; thumb_asset_id: string; folder_id: string; caption: string }>(
+    `SELECT p.*, b.folder_id, COALESCE(p.own_caption, b.caption) AS caption FROM posts p JOIN batches b ON b.id = p.batch_id
+     WHERE p.id = ? AND p.platform <> 'youtube' AND p.status = 'posted' AND p.dry_run = ?`, id, dry);
+  if (!p) throw new UserError('Only a version that is already posted can be sent to YouTube.');
+  const seen = await run.first<{ result: string }>('SELECT result FROM checks WHERE md5 = ?', p.video_md5), info = seen && (JSON.parse(seen.result) as Check).info;
+  const bad = info ? checkYoutube(info) : [];
+  if (bad.length) throw new UserError(`Not a Short: ${bad.join('; ')}.`);
+  try {
+    await run.batch([
+      run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
+        VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), p.batch_id, p.version, p.file_name,
+        `${dry ? 'dry:' : ''}yt:${p.folder_id}:${parseVersion(p.file_name).base}`, p.video_md5, p.video_asset_id, p.thumb_asset_id, run.now, dry, run.now, p.caption),
+      run.stmt("UPDATE assets SET status = 'pending', attempts = 0, error = NULL WHERE id IN (?, ?) AND status IN ('failed', 'deleted')", p.video_asset_id, p.thumb_asset_id),
+    ]);
+  } catch (e) {
+    if (/UNIQUE/.test((e as Error).message)) throw new UserError('YouTube already has this video, or it is in the queue.');
+    throw e;
+  }
+}
+
 // ---- Everything the page shows ----
 export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
-  const [posts, events, counts, paused, driveError, google] = [
-    await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note,
+  const [posts, events, counts, paused, driveError, google, canSave] = [
+    await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
         b.video_name, b.folder_id FROM posts p JOIN batches b ON b.id = p.batch_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 600`, dry, run.now - 3 * DAY),
@@ -253,11 +307,14 @@ export async function state(run: Run) {
     await getSetting(run, 'paused'),
     await getSetting(run, 'drive_error'),
     env.GOOGLE_REFRESH_TOKEN ? 'secret' : await getSetting(run, 'google_refresh'),
+    env.GOOGLE_REFRESH_TOKEN ? '1' : await getSetting(run, 'google_save'),
   ];
+  const yt = Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key IN ('youtube_channel', 'youtube_error', 'youtube_auto')")).map(s => [s.key, s.value]));
   const n = (p: string) => counts.find(c => c.platform === p)?.n ?? 0;
   return {
     now: run.now, dry: Boolean(dry), paused, driveError, posts, events,
-    drive: Boolean(google), meta: Boolean(env.META_TOKEN),
-    usage: { instagram: [n('instagram'), IG_LIMIT], facebook: [n('facebook'), FB_LIMIT] },
+    drive: Boolean(google), canSave: Boolean(canSave), meta: Boolean(env.META_TOKEN),
+    usage: { instagram: [n('instagram'), IG_LIMIT], facebook: [n('facebook'), FB_LIMIT], youtube: [n('youtube'), YT_LIMIT] },
+    youtube: { channel: yt.youtube_channel ?? null, wanted: env.YT_CHANNEL_NAME, error: yt.youtube_error ?? null, auto: Boolean(yt.youtube_auto) },
   };
 }

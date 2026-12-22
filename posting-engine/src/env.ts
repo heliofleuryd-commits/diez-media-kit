@@ -9,6 +9,9 @@ export interface Env {
   FB_PAGE_ID: string;
   IG_USER_ID: string;
   DRIVE_ROOT_PATH: string;
+  /** The only YouTube channel that may be connected, and its name for messages. */
+  YT_CHANNEL_ID: string;
+  YT_CHANNEL_NAME: string;
   // Secrets
   UPLOAD_PASSWORD?: string;
   META_TOKEN?: string;
@@ -28,6 +31,8 @@ export const DAY = 24 * HOUR;
 
 export const IG_LIMIT = 50;
 export const FB_LIMIT = 30;
+/** Uploads a day in Google's default quota. */
+export const YT_LIMIT = 100;
 export const FB_DELAY = HOUR;
 /** Start preparing a post at Meta this long before its slot. */
 export const PREPARE_LEAD = 25 * MIN;
@@ -35,6 +40,10 @@ export const PREPARE_LEAD = 25 * MIN;
 export const CHECK_LEAD = 90 * MIN;
 /** A post that still isn't ready this long after its slot fails instead of going out late. */
 export const LATE_GRACE = 30 * MIN;
+/** Meta counts every request, so ask about a video that is still processing only this often. */
+export const POLL_EVERY = 3 * MIN;
+/** Leave Meta alone this long after it says there were too many requests. */
+export const RATE_WAIT = 5 * MIN;
 
 /** A post without a usable thumbnail points at its own video as thumb. Instagram then picks a cover itself. */
 export const hasThumb = (p: WorkRow) => p.t_token !== p.v_token && p.t_status !== 'failed';
@@ -45,7 +54,7 @@ export const isDry = (env: Env) => env.DRY_RUN !== 'false';
 export interface PostRow {
   id: string;
   batch_id: string;
-  platform: 'instagram' | 'facebook';
+  platform: 'instagram' | 'facebook' | 'youtube';
   version: number | null;
   file_name: string;
   trial: number;
@@ -65,6 +74,7 @@ export interface WorkRow extends PostRow {
   caption: string;
   auto_shift: number;
   v_status: string; v_token: string; v_error: string | null;
+  v_file_id: string; v_size: number; v_mime: string;
   t_status: string; t_token: string; t_file_id: string; t_error: string | null;
 }
 
