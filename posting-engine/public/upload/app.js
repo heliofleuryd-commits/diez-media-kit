@@ -632,7 +632,7 @@ function tick() { for (const el of document.querySelectorAll('[data-until]')) el
 const hidden = new Set(JSON.parse(localStorage.getItem('dismissed') ?? '[]'));
 /** Failed, and nothing took its place since. */
 const needsYou = () => state.posts.filter(p => FAILED.includes(p.status) && !hidden.has(`${p.id} ${p.due_at}`)
-  && !state.posts.some(o => o !== p && o.platform === p.platform && (p.platform === 'instagram' ? o.file_name === p.file_name : o.batch_id === p.batch_id) && [...ON_WAY, 'posted'].includes(o.status)));
+  && !state.posts.some(o => o !== p && o.platform === p.platform && (p.platform === 'instagram' || !state.posts.some(x => x.batch_id === p.batch_id && x.platform === 'instagram') ? o.file_name === p.file_name : o.batch_id === p.batch_id) && [...ON_WAY, 'posted'].includes(o.status)));
 
 /** One line per platform: "Instagram 5 of 12". */
 function platformLine(g, platform) {
