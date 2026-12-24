@@ -495,6 +495,26 @@ describe('posting engine', () => {
     await w.call('youtube-auto', { on: false });
   });
 
+  test('YouTube on its own: many versions, each at its own time and title, without Instagram', async () => {
+    const v = video('YTONLY', 4), at = slot(), before = f.media.length;
+    const item = (i: number, min: number, caption = `Title ${i}\n\n#gta6`) => ({ fileId: v.files[i].id, at: toSpain(at + min * MIN), caption });
+    const go = (items: object[]) => w.call('youtube-schedule', { folderId: v.id, name: 'YT BATCH', items });
+    assert.match((await go([item(0, 0), item(1, 20, 'title 0')])).data.error, /same title/);
+    assert.match((await go([{ ...item(0, 0), at: toSpain(Date.now()) }])).data.error, /15 minutes/);
+    assert.equal((await posts(v)).length, 0, 'all or nothing');
+    assert.equal((await go([item(0, 0), item(1, 20), item(2, 40)])).status, 200);
+    assert.match((await go([item(1, 90), item(3, 100)])).data.error, /already in the YouTube queue/);
+    await run(at - 30 * MIN, at + 10 * MIN);
+    const mine = () => [...f.yt.values()].filter(x => /^Title \d$/.test(x.snippet.title));
+    assert.deepEqual(mine().filter(x => x.publicAt).map(x => x.snippet.title), ['Title 0'], 'only the first one is public');
+    await run(at + 11 * MIN, at + 50 * MIN);
+    assert.equal(await statuses(v), 'y:posted y:posted y:posted');
+    assert.deepEqual(mine().map(x => md5(x.got)), v.files.slice(0, 3).map(x => md5(x.data)));
+    for (const [i, x] of mine().entries()) assert.ok(x.publicAt! >= at + i * 20 * MIN && x.publicAt! <= at + (i * 20 + 5) * MIN, 'on time');
+    assert.match((await go([item(1, 90)])).data.error, /already on YouTube/);
+    assert.equal(f.media.length, before, 'nothing on Instagram');
+  });
+
   test('the phone: one message when a batch is out, and what goes wrong', async () => {
     const p = new Phone(f.url, 'one'); f.phones.push(p);
     assert.equal((await w.call('push-on', { ...p.subscription, endpoint: 'https://evil.example/x' })).status, 400, 'only real push servers');

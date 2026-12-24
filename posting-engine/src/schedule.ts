@@ -309,6 +309,79 @@ export async function toYoutube(run: Run, id: string) {
   }
 }
 
+export interface YoutubeInput {
+  folderId: string; name?: string;
+  /** Each with its own Spanish time. Without a caption, the caption files in Drive are used. */
+  items: { fileId: string; at: string; caption?: string }[];
+}
+
+/** Schedules versions for YouTube alone, each at its own time, whether or not they go on Instagram. All or nothing. */
+export async function scheduleYoutube(run: Run, input: YoutubeInput) {
+  const dry = isDry(run.env), prefix = dry ? 'dry:' : '', folderId = assertId(input.folderId);
+  const items = Array.isArray(input.items) ? input.items : [];
+  if (!await getSetting(run, 'youtube_refresh')) throw new UserError('Connect YouTube first.');
+  if (!items.length) throw new UserError('Pick at least one version.');
+  if (items.length > 50) throw new UserError('At most 50 versions at once.');
+
+  const c = await folderContents(run, folderId), problems: string[] = [];
+  const picked: { f: DriveFile; at: number; caption: string; thumb: DriveFile | null }[] = [];
+  const titles = new Map<string, string>();
+  for (const i of items) {
+    const f = c.videos.find(v => v.id === i.fileId);
+    if (!f) { problems.push('Some files are no longer in this folder. Reload it.'); continue; }
+    const bad = (e: string) => problems.push(`${f.name}: ${e}`);
+    let at = 0;
+    try { at = parseSpain(String(i.at)); } catch (e) { bad((e as Error).message); }
+    if (at && at < run.now + LEAD) bad('the time must be at least 15 minutes from now, so the video can be prepared.');
+    if (at > run.now + 180 * DAY) bad('the time is more than 6 months away.');
+    const { base } = parseVersion(f.name), file = ownCaption(f, c) ?? captionOf(c, base);
+    const caption = (typeof i.caption === 'string' ? i.caption.replace(/\r\n?/g, '\n').trim() : '') || (file ? await readCaption(run, file) : '');
+    if (!caption) bad('no caption.'); else checkCaption(caption).forEach(bad);
+    // The first line is the title. The same one twice looks like spam
+    const title = caption.split('\n')[0].trim().toLowerCase(), twin = titles.get(title);
+    if (title && twin) bad(`has the same title as ${twin}.`); else titles.set(title, f.name);
+    const { info, errors } = await checkVideo(run, f);
+    if (!info) errors.forEach(bad); else checkYoutube(info).forEach(e => bad(`${e}.`));
+    const t = thumbFor(f, c.images, coverOf(c, base));
+    picked.push({ f, at, caption, thumb: t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length ? t : null });
+  }
+  if (new Set(picked.map(p => p.f.md5Checksum)).size < picked.length) problems.push('Two of the files are identical.');
+  for (const d of await run.all<{ file_name: string; status: string }>(
+    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND platform = 'youtube' AND status <> 'waiting' AND dry_run = ? AND video_md5 IN (SELECT value FROM json_each(?))`,
+    dry ? 1 : 0, JSON.stringify(picked.map(p => p.f.md5Checksum)))) problems.push(`${d.file_name} is already ${d.status === 'posted' ? 'on YouTube' : 'in the YouTube queue'}.`);
+  const busy = await run.all<{ t: number }>(
+    `SELECT COALESCE(published_at, due_at) AS t FROM posts WHERE platform = 'youtube' AND dry_run = ? AND (status IN ('scheduled', 'preparing', 'ready', 'publishing')
+       OR (status = 'posted' AND published_at > ?))`, dry ? 1 : 0, run.now - DAY);
+  const peak = peak24h(busy.map(b => b.t), picked.map(p => p.at));
+  if (peak > YT_LIMIT) problems.push(`This puts ${peak} YouTube posts in one 24-hour stretch. The limit is ${YT_LIMIT}.`);
+  if (problems.length) throw new UserError(problems);
+
+  const batchId = crypto.randomUUID(), covers = new Map<string, string>();
+  const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 80) : await folderName(run, folderId);
+  const stmts = [run.stmt('INSERT INTO batches (id, folder_id, video_name, caption, auto_shift, dry_run, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
+    batchId, folderId, name, picked[0].caption, dry ? 1 : 0, run.now)];
+  const asset = (f: DriveFile, kind: 'video' | 'thumb') => {
+    const id = crypto.randomUUID();
+    stmts.push(run.stmt('INSERT INTO assets (id, batch_id, kind, drive_file_id, name, mime, md5, size, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, batchId, kind, f.id, f.name, kind === 'thumb' ? 'image/jpeg' : /\.mov$/i.test(f.name) ? 'video/quicktime' : 'video/mp4', f.md5Checksum, Number(f.size), randomToken()));
+    return id;
+  };
+  for (const p of picked) {
+    const video = asset(p.f, 'video');
+    let cover = video; // See hasThumb()
+    if (p.thumb) { cover = covers.get(p.thumb.id) ?? asset(p.thumb, 'thumb'); covers.set(p.thumb.id, cover); }
+    stmts.push(run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
+      VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), batchId, parseVersion(p.f.name).version, p.f.name,
+      `${prefix}yt:${folderId}:${stem(p.f.name).trim().toLowerCase()}`, p.f.md5Checksum, video, cover, p.at, dry ? 1 : 0, run.now, p.caption));
+  }
+  try { await run.batch(stmts); }
+  catch (e) {
+    if (/UNIQUE/.test((e as Error).message)) throw new UserError('One of these is already on YouTube or in its queue.');
+    throw e;
+  }
+  return { batchId, count: picked.length, first: Math.min(...picked.map(p => p.at)), last: Math.max(...picked.map(p => p.at)) };
+}
+
 // ---- Everything the page shows ----
 export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;

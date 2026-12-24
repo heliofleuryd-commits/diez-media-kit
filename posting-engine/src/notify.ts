@@ -80,11 +80,12 @@ export function finalReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
   const live = other.filter(p => p.status === 'posted'), bad = other.filter(p => ['failed', 'blocked'].includes(p.status)), open = other.filter(p => !live.includes(p) && !bad.includes(p));
   return {
     kind: 'report',
-    title: bad.length ? `${name}: ${list(bad.map(p => LABEL[p.platform]))} failed ⚠️` : open.length ? `${name}: ${list(open.map(p => LABEL[p.platform]))} is taking longer` : `${name}: all done ✅`,
+    title: bad.length ? `${name}: ${list([...new Set(bad.map(p => LABEL[p.platform]))])} failed ⚠️` : open.length ? `${name}: ${list([...new Set(open.map(p => LABEL[p.platform]))])} is taking longer` : `${name}: all done ✅`,
     body: [
-      live.length > 0 && `${called(live[0])} is live on ${list(live.map(p => LABEL[p.platform]))}.`,
+      live.length > 0 && (new Set(live.map(p => p.file_name)).size > 1 ? `${live.length} videos are live on ${list([...new Set(live.map(p => LABEL[p.platform]))])}.`
+        : `${called(live[0])} is live on ${list(live.map(p => LABEL[p.platform]))}.`),
       ...bad.map(p => `${LABEL[p.platform]} failed: ${p.error ?? 'no reason given'}`),
-      open.length > 0 && `${list(open.map(p => LABEL[p.platform]))} is still working on it. You hear when it is live.`,
+      open.length > 0 && `${list([...new Set(open.map(p => LABEL[p.platform]))])} is still working on it. You hear when it is live.`,
     ].filter(Boolean).join(' '),
   };
 }

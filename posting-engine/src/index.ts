@@ -8,7 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
-import { cancelBatch, cancelPost, captionView, checkById, folderView, postCaption, retime, schedule, state, toYoutube, UserError, youtubeAuto, type ScheduleInput } from './schedule.ts';
+import { cancelBatch, cancelPost, captionView, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -109,6 +109,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST retime': { const b = await req.json<{ id: string; at: string }>(); await retime(run, b.id, b.at); return json({ ok: true }); }
     case 'POST youtube-auto': await youtubeAuto(run, (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
     case 'POST youtube-now': await toYoutube(run, String((await req.json<{ id: string }>()).id)); return json({ ok: true });
+    case 'POST youtube-schedule': return json(await scheduleYoutube(run, await req.json<YoutubeInput>()));
     // Read-only check of the Meta token and account IDs; restarts a stopped queue if all is well
     case 'POST check-meta': {
       const who = await verifyAccounts(run);
