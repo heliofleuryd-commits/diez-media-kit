@@ -443,7 +443,7 @@ export async function state(run: Run) {
         b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
       FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
-      ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 600`, dry, run.now - 3 * DAY),
+      ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 1500`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),
     await run.all<{ platform: string; n: number }>('SELECT platform, COUNT(*) AS n FROM posts WHERE dry_run = ? AND published_at > ? GROUP BY platform', dry, run.now - DAY),
     await getSetting(run, 'paused'),

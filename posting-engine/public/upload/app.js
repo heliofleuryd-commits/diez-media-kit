@@ -107,14 +107,13 @@ const TABS = ['home', 'reels', 'ideas', 'log'], PANELS = { home: 'home', reels: 
 const phone = matchMedia('(max-width: 680px)');
 const here = () => { const [name, arg] = location.hash.slice(1).split('='); return { name: PANELS[name] || (name === 'video' && arg) ? name : phone.matches || inApp ? 'home' : 'reels', arg }; };
 const scrolls = {};
-let at = '', from = 'home', tab = 'home'; // from: the tab a video was opened from. tab: the last one that wasn't the queue
+let at = '', from = 'home'; // from: the tab a video was opened from
 function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
   const key = `${name}=${arg ?? ''}`, moved = key !== at;
   if (moved) scrolls[at] = scrollY;
   if (name !== 'video') from = name;
-  if (TABS.includes(name)) tab = name;
   for (const t in PANELS) $(PANELS[t]).hidden = t !== name;
   $('tab-queue').setAttribute('aria-pressed', String((name === 'video' ? from : name) === 'queue'));
   for (const t of TABS) {
@@ -131,7 +130,7 @@ function route() {
   if (moved) { at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0); }
 }
 addEventListener('hashchange', route);
-$('tab-queue').onclick = () => showTab(here().name === 'queue' ? tab : 'queue'); // Again: back to where you were
+$('tab-queue').onclick = openCalendar;
 for (const t of TABS) {
   $(`tab-${t}`).onclick = () => showTab(t);
   $(`tab-${t}`).onkeydown = e => {
@@ -616,13 +615,25 @@ async function refresh() {
     : [h('li', {}, 'Nothing has happened yet.')]));
 }
 
+/** "AMG 3 RE.mp4" is version 3 of AMG, a repost. Posts are grouped by this and not by batch: one YouTube batch holds many videos. */
+function nameOf(p) {
+  const file = p.file_name.replace(/\.[^.]+$/, ''), m = file.match(/^(.*\S)\s+(\d+)(?:\s+(\D+))?$/), end = m?.[3]?.trim() ?? '';
+  const repost = /^re$/i.test(end);
+  return { name: m ? `${m[1]}${end && !repost ? ` ${end}` : ''}` : file, n: m ? Number(m[2]) : null, repost };
+}
+const byName = () => {
+  const m = new Map();
+  for (const p of state.posts) { const { name, repost } = nameOf(p), key = encodeURIComponent(`${name}${repost ? ' RE' : ''}`); m.set(key, [...(m.get(key) ?? []), p]); }
+  return m;
+};
 const byVideo = () => { const m = new Map(); for (const p of state.posts) m.set(p.batch_id, [...(m.get(p.batch_id) ?? []), p]); return m; };
 
 // ---- Home: is everything fine, what is next, what needs you ----
 const FAILED = ['failed', 'blocked'], ON_WAY = ['scheduled', 'preparing', 'ready', 'publishing'];
 const timeOnly = spain({ hour: '2-digit', minute: '2-digit' }), dayOnly = spain({ weekday: 'short', day: 'numeric', month: 'short' });
 const soon = ms => toInput(ms).slice(0, 10) === toInput(Date.now()).slice(0, 10) ? timeOnly.format(ms) : `${dayOnly.format(ms)} ${timeOnly.format(ms)}`;
-const ver = p => p.version ? `Version ${p.version}` : p.file_name.replace(/\.[^.]+$/, '');
+const verNo = p => p.version ?? nameOf(p).n;
+const ver = p => verNo(p) != null ? `Version ${verNo(p)}` : p.file_name.replace(/\.[^.]+$/, '');
 function until(ms) {
   const m = Math.ceil((ms - Date.now()) / 60_000);
   return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 1440 ? `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `in ${plural(Math.round(m / 1440), 'day')}`;
@@ -652,34 +663,101 @@ function headline(g) {
   if (next) return next.due_at > Date.now() ? [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} at ${soon(next.due_at)}`] : [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} is going out now`];
   const last = Math.max(...g.map(p => p.published_at ?? 0));
   if (g.some(p => p.status === 'waiting') && last) return [`The best one goes on at ${soon(last + 3_600_000)}`];
+  if (g.some(p => p.status === 'waiting')) return ['Picks the best one after Instagram'];
   return [last ? `Done at ${soon(last)}` : g.every(p => ['cancelled', 'skipped'].includes(p.status)) ? 'Cancelled' : 'Nothing went out'];
 }
 const face = g => { const t = order(g).find(p => p.thumb)?.thumb ?? g.find(p => p.thumb)?.thumb; return t ? picture(thumbUrl(t)) : h('span', { class: 'pic' }, icon('film')); };
-const videoLink = g => h('a', { class: 'card vid', href: `#video=${g[0].batch_id}` }, face(g),
-  h('div', {}, h('h3', {}, g[0].video_name), h('p', { class: 'dim num' }, headline(g)), progress(g), h('div', { class: 'chips' }, Object.keys(PLATFORM).map(p => platformLine(g, p)))), icon('next'));
+const homeShow = { platform: '', kind: '', day: '' }; // '' is everything, and for the day it is today
+const KINDS = { new: 'New', repost: 'Reposts' }, unfolded = new Set();
+const dayOf = p => { const t = p.published_at ?? p.due_at; return t ? toInput(t).slice(0, 10) : ''; };
+const addDays = (day, n) => new Date(Date.parse(`${day}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const dayName = (day, today) => day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : day === addDays(today, -1) ? 'Yesterday' : dayOnly.format(Date.parse(`${day}T12:00Z`));
+const kindOf = p => nameOf(p).repost ? 'repost' : 'new';
+function goDay(day) { homeShow.day = day === toInput(Date.now()).slice(0, 10) ? '' : day; renderHome(); scrollTo(0, 0); }
+/** The calendar button at the top: Home, with the date picker open. */
+function openCalendar() {
+  showTab('home'); route();
+  const input = $('home-day');
+  if (!input) return;
+  try { input.showPicker(); } catch { input.focus(); }
+}
+
+/** One video on one day: "YouTube 12:20", or "Instagram 3 of 12" when several versions go out. */
+function dayCard({ key, all, g }) {
+  const next = g.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0], one = g.length === 1 && ver(g[0]);
+  return h('a', { class: 'card vid', href: `#video=${key}` }, face(g.some(p => p.thumb) ? g : all),
+    h('div', {}, h('h3', {}, nameOf(g[0]).name), h('p', { class: 'dim num' }, one || plural(g.length, 'post'), next && !one ? `, next ${timeOnly.format(next.due_at)}` : ''),
+      h('div', { class: 'chips' }, Object.keys(PLATFORM).map(name => {
+        const some = g.filter(p => p.platform === name);
+        if (some.length !== 1) return platformLine(g, name);
+        const [p] = some, bad = FAILED.includes(p.status);
+        return h('span', { class: `chip ${p.status === 'posted' ? 'good' : bad ? 'bad' : ''}` }, h('b', {}, PLATFORM[name]), ` ${bad ? 'failed' : p.status === 'publishing' ? 'posting' : `${p.status === 'posted' ? 'live ' : ''}${timeOnly.format(p.published_at ?? p.due_at)}`}`);
+      }))), icon('next'));
+}
+/** Posts as one card per video: what comes next on top, then what is live, newest first. */
+function cards(posts, videos) {
+  const m = new Map();
+  for (const p of posts) { const { name, repost } = nameOf(p), key = encodeURIComponent(`${name}${repost ? ' RE' : ''}`); m.set(key, [...(m.get(key) ?? []), p]); }
+  const due = g => Math.min(...g.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)), last = g => Math.max(...g.map(p => p.published_at ?? p.due_at));
+  return [...m].map(([key, g]) => ({ key, g, all: videos.get(key) })).sort((a, b) => due(a.g) === due(b.g) ? last(b.g) - last(a.g) : due(a.g) - due(b.g));
+}
+/** Reposts sit in one card that opens, so they never bury the new videos. */
+function fold(id, posts, list) {
+  const next = posts.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0], live = posts.filter(p => p.status === 'posted').length;
+  return h('details', { class: 'fold', open: unfolded.has(id) || homeShow.kind === 'repost', ontoggle: e => { if (homeShow.kind !== 'repost') unfolded[e.target.open ? 'add' : 'delete'](id); } },
+    h('summary', { class: 'card' }, h('div', {}, h('h3', { class: 'num' }, plural(posts.length, 'repost')),
+      h('p', { class: 'dim num' }, [`from ${plural(list.length, 'video')}`, live > 0 && `${live} live`, next && `next ${timeOnly.format(next.due_at)}`].filter(Boolean).join(', '))), icon('down')),
+    h('div', {}, list.map(dayCard)));
+}
 
 function renderHome() {
-  const groups = [...byVideo().values()], bad = needsYou(), last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
-  const next = state.posts.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
-  const going = groups.filter(g => g.some(p => OPEN.includes(p.status) || p.status === 'publishing')).sort((a, b) => Math.min(...a.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)) - Math.min(...b.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)));
-  const done = groups.filter(g => !going.includes(g) && g.some(p => p.status === 'posted' || FAILED.includes(p.status))).sort((a, b) => last(b) - last(a));
-  const live = state.posts.filter(p => p.status === 'posted' && p.published_at > Date.now() - 86_400_000).length;
+  const { platform, kind } = homeShow, bad = needsYou(), videos = byName();
+  const today = toInput(Date.now()).slice(0, 10), day = homeShow.day || today, isToday = day === today;
+  const mine = state.posts.filter(p => (!platform || p.platform === platform) && !['cancelled', 'skipped'].includes(p.status)), shown = mine.filter(p => !kind || kindOf(p) === kind);
+  const onDay = mine.filter(p => dayOf(p) === day), next = shown.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
+  const live = shown.filter(p => p.status === 'posted' && p.published_at > Date.now() - 86_400_000).length, waits = shown.filter(p => p.status === 'waiting').length;
+  const pick = (key, value, ...label) => h('button', { type: 'button', 'aria-pressed': String(homeShow[key] === value), onclick: () => {
+    homeShow[key] = value; renderHome();
+    $('home').querySelector(`[data-filter=${key}] [aria-pressed=true]`)?.focus({ preventScroll: true });
+  } }, label);
+  const count = k => h('small', { class: 'num' }, String(onDay.filter(p => !k || kindOf(p) === k).length));
+  const split = (id, posts) => ['new', 'repost'].filter(k => !kind || k === kind).flatMap(k => {
+    const some = posts.filter(p => kindOf(p) === k), list = cards(some, videos);
+    return !some.length ? [] : k === 'repost' ? [fold(id, some, list)] : list.map(dayCard);
+  });
+  const later = new Map(), first = addDays(today, -3);
+  for (const p of shown) { const d = dayOf(p); if (d > day && ON_WAY.includes(p.status)) later.set(d, [...(later.get(d) ?? []), p]); }
+  const before = isToday ? shown.filter(p => p.status === 'posted' && dayOf(p) < today && dayOf(p) >= first) : [], list = split('day', onDay);
 
-  const hero = state.paused ? h('div', { class: 'hero bad' }, h('p', {}, 'Posting has stopped'), h('h2', {}, 'Nothing goes out until this is fixed'), h('small', {}, state.paused))
-    : bad.length ? h('div', { class: 'hero bad' }, h('p', {}, 'Needs you'), h('h2', {}, bad.length === 1 ? '1 post didn\'t go out' : `${bad.length} posts didn't go out`), h('small', {}, next ? `The rest carries on. Next at ${soon(next.due_at)}.` : 'See why below, and try again with one tap.'))
-    : next ? h('div', { class: 'hero' }, h('p', {}, 'Next up'), h('h2', {}, next.video_name), h('small', { class: 'num' }, `${ver(next)} on ${PLATFORM[next.platform]}, ${soon(next.due_at)} `, h('b', { 'data-until': next.due_at }, until(next.due_at))))
-    : going.length ? h('div', { class: 'hero' }, h('p', {}, 'Picking the best one'), h('h2', {}, going[0][0].video_name), h('small', {}, headline(going[0])))
+  const status = state.paused ? h('div', { class: 'hero bad' }, h('p', {}, 'Posting has stopped'), h('h2', {}, 'Nothing goes out until this is fixed'), h('small', {}, state.paused))
+    : bad.length ? h('div', { class: 'hero bad' }, h('p', {}, 'Needs you'), h('h2', {}, bad.length === 1 ? '1 post didn\'t go out' : `${bad.length} posts didn't go out`), h('small', {}, 'See why below, and try again with one tap.'))
+    : next ? h('p', { class: 'calm num' }, icon('check'), h('span', {}, `Next: ${nameOf(next).name}, ${ver(next).toLowerCase()} on ${PLATFORM[next.platform]}, `, h('b', { 'data-until': next.due_at }, until(next.due_at))))
+    : waits ? h('p', { class: 'calm' }, icon('check'), 'Facebook gets the best version once Instagram is done')
     : h('p', { class: 'calm' }, live > 0 && icon('check'), live ? `${plural(live, 'post')} live in the last 24 hours` : 'Nothing is scheduled');
   $('home').replaceChildren(...[
-    hero, setupCard(),
+    status, setupCard(),
     bad.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Didn\'t go out'), h('ul', { class: 'card fails' }, bad.map(p => h('li', {}, icon('alert'),
-      h('div', {}, h('h3', {}, `${p.video_name}, ${ver(p).toLowerCase()}`), h('p', { class: 'dim' }, `${PLATFORM[p.platform]}, ${when(p.due_at)}`), h('p', {}, p.error),
+      h('div', {}, h('h3', {}, `${nameOf(p).name}, ${ver(p).toLowerCase()}`), h('p', { class: 'dim' }, `${PLATFORM[p.platform]}, ${when(p.due_at)}`), h('p', {}, p.error),
         h('div', { class: 'acts' }, h('button', { class: 'btn small primary', onclick: () => retry(p) }, 'Try again'),
           h('button', { class: 'btn small', onclick: () => { hidden.add(`${p.id} ${p.due_at}`); localStorage.setItem('dismissed', JSON.stringify([...hidden].slice(-200))); renderHome(); } }, 'Dismiss'))))))),
-    going.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'On the way'), going.map(videoLink)),
-    done.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Done in the last 3 days'), done.map(videoLink)),
-    h('button', { class: `btn big ${going.length ? '' : 'primary'}`, onclick: () => showTab('reels') }, 'Schedule reels'),
-  ].filter(Boolean));
+    h('div', { class: 'day' },
+      h('button', { class: 'btn', type: 'button', 'aria-label': 'Day before', disabled: day <= first, onclick: () => goDay(addDays(day, -1)) }, icon('back')),
+      h('label', {}, h('b', {}, dayName(day, today)), h('span', { class: 'dim num' }, isToday || dayName(day, today) !== dayOnly.format(Date.parse(`${day}T12:00Z`)) ? dayOnly.format(Date.parse(`${day}T12:00Z`)) : plural(onDay.length, 'post')),
+        h('input', { type: 'date', id: 'home-day', 'aria-label': 'Go to a day', value: day, min: first, onclick: e => { try { e.target.showPicker(); } catch { /* The browser opens it by itself */ } }, onchange: e => goDay(e.target.value || today) })),
+      h('button', { class: 'btn', type: 'button', 'aria-label': 'Day after', onclick: () => goDay(addDays(day, 1)) }, icon('next')),
+      !isToday && h('button', { class: 'btn', type: 'button', onclick: () => goDay(today) }, 'Today')),
+    h('div', { class: 'filters' },
+      h('div', { class: 'seg', 'data-filter': 'platform', role: 'group', 'aria-label': 'Platform' }, pick('platform', '', 'All'), Object.keys(PLATFORM).map(p => pick('platform', p, PLATFORM[p]))),
+      h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k))))),
+    h('section', { 'aria-label': dayName(day, today) }, list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
+    later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).map(([d, posts]) => {
+      const re = posts.filter(p => kindOf(p) === 'repost').length, fresh = posts.length - re;
+      return h('li', {}, h('button', { type: 'button', onclick: () => goDay(d) }, h('b', {}, dayName(d, today)), h('span', { class: 'dim num' }, [fresh > 0 && `${fresh} new`, re > 0 && plural(re, 'repost')].filter(Boolean).join(', ')), icon('next')));
+    }))),
+    waits > 0 && next && (!platform || platform === 'facebook') && h('p', { class: 'dim' }, `${plural(waits, 'video')} will also go on Facebook, once the best version is known.`),
+    before.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Last 3 days'), split('before', before)),
+    state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'),
+  ].flat().filter(Boolean));
 }
 const retry = p => ask({
   text: `${p.file_name} on ${PLATFORM[p.platform]}`, ok: 'Try again then', time: toInput(Date.now() + 20 * 60_000),
@@ -694,7 +772,7 @@ function best(ig) {
 }
 const score = p => p.views != null ? `${p.views.toLocaleString('en-GB')} views` : p.likes != null ? `${p.likes.toLocaleString('en-GB')} likes and comments` : '';
 /** The Facebook and YouTube posts of this same version. */
-const twins = (g, p) => g.filter(o => o.platform !== 'instagram' && o.file_name === p.file_name && !['waiting', 'cancelled', 'skipped'].includes(o.status));
+const twins = (g, p) => g.filter(o => o !== p && o.platform !== 'instagram' && o.file_name === p.file_name && !['waiting', 'cancelled', 'skipped'].includes(o.status));
 
 const postCaptions = new Map();
 async function loadCaption(id) {
@@ -711,12 +789,12 @@ async function copyCaption(id) {
 
 /** #video=ID: the versions in short. #video=ID/POST: one version. This is what a notification opens. */
 function renderVideo(arg) {
-  const [id, post] = arg.split('/'), g = state ? byVideo().get(id) : null;
-  const back = { home: 'Home', queue: 'Queue', log: 'Updates', reels: 'Reels', ideas: 'Ideas' }[from], name = g?.[0].video_name ?? 'Video';
+  const [id, post] = arg.split('/'), named = state ? byName().get(id) : null, g = named ?? (state ? byVideo().get(id) : null); // A notification names the batch, Home the video
+  const back = { home: 'Home', queue: 'Queue', log: 'Updates', reels: 'Reels', ideas: 'Ideas' }[from], name = named ? nameOf(named[0]).name : g?.[0].video_name ?? 'Video';
   const trail = (...steps) => h('nav', { class: 'trail', 'aria-label': 'You are here' }, h('button', { class: 'link', onclick: () => showTab(from) }, back),
     steps.flatMap((t, i) => [icon('next'), i < steps.length - 1 ? h('button', { class: 'link', onclick: () => showTab(`video=${id}`) }, t) : h('span', { 'aria-current': 'page' }, t)]));
   if (!g) return $('video').replaceChildren(trail(name), h('div', { class: 'card empty' }, state ? 'This video is older than 3 days, so it is no longer in the list.' : 'Loading…'));
-  const ig = g.filter(p => p.platform === 'instagram').sort((x, y) => (x.version ?? 0) - (y.version ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
+  const ig = g.filter(p => p.platform === 'instagram').sort((x, y) => (verNo(x) ?? 0) - (verNo(y) ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
 
   const one = g.find(p => p.id === post);
   if (one) {
@@ -744,7 +822,11 @@ function renderVideo(arg) {
     h('button', { class: 'card vid open-vid', 'aria-label': `Close ${name}`, onclick: () => showTab(from) }, face(g), h('div', {}, h('h2', {}, name), h('p', { class: 'dim num' }, headline(g)), progress(g)), icon('down')),
     ig.length > 0 && h('ul', { class: 'card vers' }, [top, ...ig.filter(p => p !== top)].filter(Boolean).map(row)),
     rest.length > 0 && h('ul', { class: 'card list' }, rest.map(postRow)),
-    left.length > 1 && h('button', { class: 'btn', onclick: () => ask({ text: `Cancel everything left for ${name}?`, ok: 'Cancel all', onOk: async () => { await api('cancel-batch', { id }); await refresh(); } }) }, 'Cancel everything left'),
+    left.length > 1 && h('button', { class: 'btn', onclick: () => ask({ text: `Cancel everything left for ${name}?`, ok: 'Cancel all', onOk: async () => {
+      if (named) for (const p of left) await api('cancel', { id: p.id }); // Its batches can hold other videos too
+      else await api('cancel-batch', { id });
+      await refresh();
+    } }) }, 'Cancel everything left'),
   ].filter(Boolean));
 }
 
