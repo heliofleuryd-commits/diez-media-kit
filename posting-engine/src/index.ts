@@ -8,6 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
+import { respread } from './oneoff.ts';
 import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
@@ -178,6 +179,7 @@ export default {
   fetch: handle,
   async scheduled(event, env) {
     const now = event.scheduledTime;
+    try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts
     // Separate lanes: slow Drive answers never delay a post
     const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16), yt = new Run(env, now), tell = new Run(env, now); // Together under the free plan's 50
     const results = await Promise.allSettled([publishLane(publish), filesLane(files), youtubeLane(yt)]);
