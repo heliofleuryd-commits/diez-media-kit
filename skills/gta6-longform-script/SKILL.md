@@ -158,6 +158,8 @@ One Claude Doc per video, titled with the working title:
 
 Models for layout: "Long video 1: I Built the BATMOBILE in GTA 6" (https://claude.ai/artifact/VakgNSUdn4gaKNJyj4YXqt), which has the footage checked against the replays, and the robbery run (https://claude.ai/artifact/9ZCyXKk54xbYoNH7pYwZ61).
 
+Then add one line for the video to the Notion database **GTA LONG FORM** (https://app.notion.com/p/441db1c7c85a816a986aebafabdd9913, data source `collection://441db1c7-c85a-81ee-99df-000b723311a7`), which is where Helio reviews long-form scripts. It has the same fields as the "GTA 6" database for Shorts: `Content name`, `Status`, `Publish date`. Name it like the Short plus "(long form)", set Status to "Scripting", and put in the page: a link to the Claude Doc, the titles, the full script to read, and the recording list as tick boxes. Never write long-form scripts into the "GTA 6" database, and never change its lines.
+
 Tell Helio in a few lines: the format chosen and why, how long the video will run, how much of the footage exists, and how many scenes are left to record. Save the idea's status in the memory note `youtube-long-form-ideas.md`.
 
 ## After the recording
