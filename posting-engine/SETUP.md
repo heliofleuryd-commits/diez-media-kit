@@ -60,7 +60,7 @@ The Drive sign-in is stored encrypted in the database, because a Worker can't wr
 
 ## 4. Go live
 
-1. Export into `GTA6` with `NAME.txt` (caption) and `NAME.jpg` (cover) beside `NAME 1.mp4`, `NAME 2.mp4`... A folder per video with `caption.txt` and `thumb.jpg` works too. Without a thumbnail Instagram picks its own cover, and nothing goes to Facebook.
+1. Export into `GTA6` with `NAME.txt` (caption) and `NAME.jpg` (cover) beside `NAME 1.mp4`, `NAME 2.mp4`... A folder per video with `caption.txt` and `thumb.jpg` works too. Without a thumbnail nothing is posted anywhere.
 2. Schedule one while still in dry run and read the Log at the bottom of the queue.
 3. Set `DRY_RUN` to `"false"` in `wrangler.jsonc` and deploy. Dry-run posts are never sent afterwards.
 4. Schedule **one** version. Check on Instagram: public, a Reel, on the main grid, right cover. One hour later check the Facebook Page the same way.

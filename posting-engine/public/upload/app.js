@@ -463,7 +463,7 @@ function renderComposer() {
   const without = list.filter(v => !v.ownThumb).length;
   $('make').textContent = !without ? (list.length > 1 ? 'Remake thumbnails' : 'Remake thumbnail') : without > 1 ? `Make ${without} thumbnails` : 'Make thumbnail';
   $('kit-notes').replaceChildren(...[
-    !src && !kit.thumb && h('p', { class: 'warn' }, 'No thumbnail yet. Without one Instagram picks a frame itself.'),
+    !src && !kit.thumb && h('p', { class: 'warn' }, 'No thumbnail yet. Make one before you schedule it.'),
     repeats(list, coverSrc, 'cover'), repeats(list, v => capText(v).trim(), 'caption'),
     ...(x.ownThumb ? [] : kit.thumb?.errors ?? []).map(e => h('p', { class: 'warn' }, `${e} It won't be used.`)),
     ...(x.ownThumb ? [] : kit.thumb?.warnings ?? []).map(e => h('p', { class: 'warn' }, e)),

@@ -26,6 +26,7 @@ const WORK = work("p.platform <> 'youtube'"), YOUTUBE_WORK = work("p.platform = 
 
 /** The queue is stopped until Diez presses Resume. Thrown to leave the lane. */
 class Paused extends Error {}
+const NO_THUMB = 'It has no thumbnail, so it was not posted. Make one and schedule it again.';
 
 export async function publishLane(run: Run) {
   const { env, now } = run;
@@ -122,9 +123,10 @@ async function step(run: Run, platform: Platform, p: WorkRow, dryRun: boolean) {
     if (late) return fail(run, p, 'Missed its slot: the video wasn\'t ready in time. Pick a new time to try again.');
     if (!dryRun) {
       if (p.v_status === 'failed') return fail(run, p, p.v_error ?? 'Checking the video in Drive failed');
-      // A thumbnail problem never costs an Instagram post. Facebook and YouTube always get theirs.
-      if (p.t_status === 'failed' && p.platform !== 'instagram') return fail(run, p, p.t_error ?? 'Checking the thumbnail in Drive failed');
-      if (p.v_status !== 'ready' || !['ready', 'failed'].includes(p.t_status)) return; // The files lane hasn't checked them yet
+      // Nothing goes out without its own thumbnail
+      if (p.t_status === 'failed') return fail(run, p, p.t_error ?? 'Checking the thumbnail in Drive failed');
+      if (!hasThumb(p)) return fail(run, p, NO_THUMB);
+      if (p.v_status !== 'ready' || p.t_status !== 'ready') return; // The files lane hasn't checked them yet
     }
     return create(run, platform, p);
   }
@@ -146,7 +148,6 @@ const checkAgain = async (run: Run, p: WorkRow, at: number) => void await run.ex
 
 async function create(run: Run, platform: Platform, p: WorkRow) {
   let id: string;
-  if (p.platform === 'instagram' && !hasThumb(p)) p.note = 'No custom cover: Instagram picks one';
   try { id = await platform.create(run, p); }
   catch (e) {
     if (e instanceof MetaError && e.notThePost) throw e;
@@ -160,6 +161,7 @@ async function create(run: Run, platform: Platform, p: WorkRow) {
 }
 
 async function publish(run: Run, platform: Platform, p: WorkRow) {
+  if (p.t_token === p.v_token) return fail(run, p, NO_THUMB);
   if (await platform.remaining(run, p) <= 0) return limitReached(run, platform, p);
 
   // Claim it. If it was cancelled or moved a moment ago, this changes nothing and we stop.

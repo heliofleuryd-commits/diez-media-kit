@@ -1,6 +1,6 @@
 // YouTube Shorts. The video goes up as private, straight from Drive, and only publish() makes it public,
 // so a broken or repeated upload can never show up on the channel.
-import { DAY, getSetting, hasThumb, MIN, putSetting, YT_LIMIT, type Env, type Run, type WorkRow } from '../env.ts';
+import { DAY, getSetting, MIN, putSetting, YT_LIMIT, type Env, type Run, type WorkRow } from '../env.ts';
 import { decrypt, encrypt, randomToken } from '../crypto.ts';
 import { askToken, download, downloadRange, googleCallback, DriveError } from '../drive.ts';
 import { ownCount, type Platform } from './types.ts';
@@ -170,14 +170,12 @@ export const youtube: Platform = {
 
   async publish(run, p) {
     const key = await token(run);
-    let note: string | undefined;
-    // A missing cover is not worth losing the post over
-    if (hasThumb(p)) try {
-      await setCover(run, p.remote_id!, p.t_file_id);
-    } catch (e) { note = `Custom thumbnail not set: ${(e as Error).message}`; }
+    // Never public without its thumbnail: a failure here leaves the video private, and the engine tries once more
+    try { await setCover(run, p.remote_id!, p.t_file_id); }
+    catch (e) { throw new Error(`Thumbnail not set, so it stays private: ${(e as Error).message}`); }
     const v = await call<Video>(run, key, '/youtube/v3/videos?part=status', jsonBody('PUT', publicBody(p)));
     if (v.status?.privacyStatus !== 'public') throw new Error('YouTube kept the video private');
-    return { done: await youtube.find(run, p), note };
+    return { done: await youtube.find(run, p) };
   },
 
   async find(_run, p) { return { mediaId: p.remote_id!, permalink: `https://www.youtube.com/shorts/${p.remote_id}` }; },

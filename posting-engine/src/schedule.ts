@@ -160,6 +160,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
     const t = second(c.images, v.f) ?? thumbFor(v.f, c.images, cover);
     if (t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length) thumbs.set(v.f.id, t); else noThumb.push(v.f.name);
   }
+  if (noThumb.length) problems.push(`No usable thumbnail for ${noThumb.join(', ')}. Make ${noThumb.length > 1 ? 'them' : 'one'} first.`);
 
   // The shared caption and cover belong to one video, so a second video in here would get the wrong ones
   if (new Set(picked.map(v => v.base)).size > 1) problems.push('The ticked files are versions of different videos. Schedule one video at a time.');
@@ -239,7 +240,6 @@ export async function schedule(run: Run, input: ScheduleInput) {
   }
   return {
     count: picked.length, first: times[0], last: times.at(-1)!,
-    cover: noThumb.length ? `Instagram picks the cover itself for ${noThumb.length === 1 ? noThumb[0] : `${noThumb.length} versions`}: no usable thumbnail.` : null,
     facebook: fb ? null : `Not going to Facebook: ${fbNote}.`,
   };
 }
@@ -294,6 +294,7 @@ export async function toYoutube(run: Run, id: string) {
     `SELECT p.*, b.folder_id, COALESCE(p.own_caption, b.caption) AS caption FROM posts p JOIN batches b ON b.id = p.batch_id
      WHERE p.id = ? AND p.platform <> 'youtube' AND p.status = 'posted' AND p.dry_run = ?`, id, dry);
   if (!p) throw new UserError('Only a version that is already posted can be sent to YouTube.');
+  if (p.thumb_asset_id === p.video_asset_id) throw new UserError('This version has no thumbnail, so it can\'t go to YouTube.');
   const seen = await run.first<{ result: string }>('SELECT result FROM checks WHERE md5 = ?', p.video_md5), info = seen && (JSON.parse(seen.result) as Check).info;
   const bad = info ? checkYoutube(info) : [];
   if (bad.length) throw new UserError(`Not a Short: ${bad.join('; ')}.`);
@@ -311,6 +312,8 @@ export async function toYoutube(run: Run, id: string) {
 }
 
 export interface YoutubeInput {
+  /** Where the covers are, if not beside the videos: NAME 1.jpg for NAME 1.mp4 */
+  coverFolderId?: string;
   folderId: string; name?: string;
   /** Each with its own Spanish time. Without a caption, the caption files in Drive are used. */
   items: { fileId: string; at: string; caption?: string }[];
@@ -325,6 +328,7 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
   if (items.length > 50) throw new UserError('At most 50 versions at once.');
 
   const c = await folderContents(run, folderId), problems: string[] = [];
+  const images = input.coverFolderId ? (await folderContents(run, input.coverFolderId)).images : c.images;
   const picked: { f: DriveFile; at: number; caption: string; thumb: DriveFile | null }[] = [];
   const titles = new Map<string, string>();
   for (const i of items) {
@@ -343,7 +347,8 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
     if (title && twin) bad(`has the same title as ${twin}.`); else titles.set(title, f.name);
     const { info, errors } = await checkVideo(run, f);
     if (!info) errors.forEach(bad); else checkYoutube(info).forEach(e => bad(`${e}.`));
-    const t = thumbFor(f, c.images, coverOf(c, base));
+    const t = thumbFor(f, images, coverOf(c, base));
+    if (!t || checkThumb({ size: Number(t.size ?? 0) }).errors.length) bad('no usable thumbnail. Make one first.');
     picked.push({ f, at, caption, thumb: t && !checkThumb({ size: Number(t.size ?? 0) }).errors.length ? t : null });
   }
   if (new Set(picked.map(p => p.f.md5Checksum)).size < picked.length) problems.push('Two of the files are identical.');

@@ -106,24 +106,18 @@ describe('posting engine', () => {
     assert.equal(fbPosts(v).length, 1);
   });
 
-  test('a thumbnail problem never blocks Instagram; Facebook needs one and gets no #Shorts', async () => {
+  test('nothing goes out without a thumbnail; Facebook gets no #Shorts', async () => {
     const none = video('NOTHUMB', 1, {}, { thumb: false, caption: true }), changed = video('NEWTHUMB', 1), tags = video('TAGS', 1), at = slot();
     const r = await plan(none, at);
-    assert.equal(r.status, 200);
-    assert.match(r.data.cover, /picks the cover/);
-    assert.match(r.data.facebook, /needs a thumbnail/);
+    assert.equal(r.status, 400);
+    assert.match(JSON.stringify(r.data), /No usable thumbnail/);
     f.files.find(x => x.parent === tags.id && x.name === 'caption.txt')!.data = new TextEncoder().encode('TAGS title\n\n#GTA6 #Shorts #ViceCity');
     tags.caption = 'TAGS title\n\n#GTA6 #Shorts #ViceCity';
     await plan(changed, at); await plan(tags, at);
     f.files.find(x => x.parent === changed.id && x.name === 'thumb.jpg')!.data = new Uint8Array(6000).fill(8);
     await run(at - 92 * MIN, at + 70 * MIN);
-    for (const v of [none, changed]) {
-      assert.equal(livePosts(v).length, 1);
-      assert.equal(f.containers.get(livePosts(v)[0].container)!.params.cover_url, undefined);
-      assert.match((await posts(v)).find((p: any) => p.platform === 'instagram').note, /No custom cover/);
-    }
-    assert.equal(await statuses(none), 'i:posted');
-    assert.equal(await statuses(changed), 'f:failed i:posted');
+    for (const v of [none, changed]) assert.equal(livePosts(v).length, 0);
+    assert.match(await statuses(changed), /i:failed/);
     assert.equal(livePosts(tags).length, 1);
     assert.equal(f.fbPosts.filter(p => p.description === 'TAGS title\n\n#GTA6 #ViceCity').length, 1);
   });
@@ -485,13 +479,13 @@ describe('posting engine', () => {
     assert.ok((x.publicAt! - at) / MIN <= 80);
     assert.match((await posts(v)).find((p: any) => p.platform === 'youtube').permalink, /youtube\.com\/shorts\/Y/);
 
-    // A refused cover doesn't cost the post; a dead sign-in says so and leaves the rest alone
+    // A refused cover keeps the video private; a dead sign-in says so and leaves the rest alone
     const bare = video('YTCOVER', 1), at2 = slot();
     f.ytCoverFails = true;
     await plan(bare, at2); await run(at2 - 30 * MIN, at2 + 75 * MIN);
     f.ytCoverFails = false;
-    assert.equal(await statuses(bare), 'f:posted i:posted y:posted');
-    assert.match((await posts(bare)).find((p: any) => p.platform === 'youtube').note, /thumbnail not set/);
+    assert.equal(await statuses(bare), 'f:posted i:posted y:failed');
+    assert.equal([...f.yt.values()].at(-1)!.status.privacyStatus, 'private');
     await w.call('youtube-auto', { on: false });
   });
 
@@ -516,15 +510,17 @@ describe('posting engine', () => {
   });
 
   test('YouTube covers afterwards: on a live Short now, on a planned one when it goes public', async () => {
-    const v = video('YTCOVER', 3, {}, { thumb: false, caption: false }), at = slot(), covers = f.folder('covers', 'root');
+    const v = video('YTLATER', 3, {}, { thumb: false, caption: false }), at = slot(), covers = f.folder('covers', 'root'), first = f.folder('first covers', 'root');
     const jpg = (i: number) => new Uint8Array([255, 216, 255, i]);
+    for (const x of v.files) f.add(first, x.name.replace('.mp4', '.jpg'), jpg(9), 'image/jpeg');
     for (const i of [1, 2]) f.add(covers, `${v.files[i - 1].name.replace(/\.mp4$/, '')}.jpg`, jpg(i), 'image/jpeg');
     const items = v.files.map((x, i) => ({ fileId: x.id, at: toSpain(at + i * 60 * MIN), caption: `Cover ${i}` }));
-    assert.equal((await w.call('youtube-schedule', { folderId: v.id, name: 'YTCOVER', items })).status, 200);
+    assert.match((await w.call('youtube-schedule', { folderId: v.id, items })).data.error, /no usable thumbnail/);
+    assert.equal((await w.call('youtube-schedule', { folderId: v.id, coverFolderId: first, name: 'YTLATER', items })).status, 200);
     await run(at - 30 * MIN, at + 10 * MIN);
     const on = (n: string) => [...f.yt.values()].find(x => x.snippet.title === n)!, now = await posts(v);
     const id = (i: number) => now.find((x: any) => x.file_name === v.files[i].name).id;
-    assert.equal(on('Cover 0').cover, null);
+    assert.equal(on('Cover 0').cover, md5(jpg(9)));
     const go = async (list: object[]) => (await w.call('youtube-covers', { folderId: covers, items: list })).data.results;
     f.ytCoverFails = true;
     assert.match((await go([{ id: id(0) }]))[0].error, /Not allowed/);
@@ -536,7 +532,7 @@ describe('posting engine', () => {
     await run(at + 11 * MIN, at + 130 * MIN);
     assert.equal(await statuses(v), 'y:posted y:posted y:posted');
     assert.equal(on('Cover new').cover, md5(jpg(2)));
-    assert.equal(on('Cover 2').cover, null);
+    assert.equal(on('Cover 2').cover, md5(jpg(9)), 'no new one, so it keeps its own');
   });
 
   test('the phone: one message when a batch is out, and what goes wrong', async () => {
