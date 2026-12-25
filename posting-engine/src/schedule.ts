@@ -1,5 +1,5 @@
 import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
-import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile } from './drive.ts';
+import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile, videosBelow, rootPath } from './drive.ts';
 import { randomToken } from './crypto.ts';
 import { recentNotices } from './notify.ts';
 import { setCover } from './platforms/youtube.ts';
@@ -84,6 +84,24 @@ export async function folderView(run: Run, id: string) {
     })),
     kits: Object.fromEntries([...new Set(videos.map(v => v.base))].map(b => [b, kit(b)])),
   };
+}
+
+/** The Bank: every video under the Drive folder with versions that are not on Instagram, posted or queued. Newest first. */
+export async function bankView(run: Run) {
+  const all = await videosBelow(run, await rootPath(run));
+  const on = new Set((await run.all<{ video_md5: string }>(`SELECT video_md5 FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}`, isDry(run.env) ? 1 : 0)).map(p => p.video_md5));
+  const groups = new Map<string, { base: string; path: { id: string; name: string }[]; face: string; total: number; left: number; uploaded: number }>();
+  for (const folder of new Set(all.map(v => v.path.at(-1)!.id))) {
+    const here = all.filter(v => v.path.at(-1)!.id === folder);
+    for (const { f, base, version } of withVersions(here.map(v => v.f))) {
+      const g = groups.get(`${folder}/${base}`) ?? { base, path: here[0].path, face: '', total: 0, left: 0, uploaded: 0 };
+      const free = !on.has(f.md5Checksum ?? '');
+      g.total++; g.uploaded = Math.max(g.uploaded, uploaded(f));
+      if (free) { g.left++; if (!g.face || version === 1) g.face = f.id; }
+      groups.set(`${folder}/${base}`, g);
+    }
+  }
+  return { videos: [...groups.values()].filter(g => g.left > 0).sort((a, b) => b.uploaded - a.uploaded) };
 }
 
 export async function captionView(run: Run, id: string) {

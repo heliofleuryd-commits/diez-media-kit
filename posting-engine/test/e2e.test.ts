@@ -122,6 +122,17 @@ describe('posting engine', () => {
     assert.equal(f.fbPosts.filter(p => p.description === 'TAGS title\n\n#GTA6 #ViceCity').length, 1);
   });
 
+  test('the bank lists, from every folder, the videos with versions that are not on Instagram', async () => {
+    const v = video('BANKED', 3), spare = video('SPARE', 2), at = slot();
+    assert.equal((await w.call('schedule', { folderId: v.id, items: v.files.slice(0, 2).map(x => ({ fileId: x.id })), startAt: toSpain(at), gapMinutes: 10 })).status, 200);
+    const bank = (await w.call('bank')).data.videos, of = (name: string) => bank.find((g: any) => g.base === name);
+    assert.deepEqual([of('banked').left, of('banked').total, of('banked').face], [1, 3, v.files[2].id]);
+    assert.deepEqual([of('spare').left, of('spare').total, of('spare').path.at(-1).id], [2, 2, spare.id]);
+    assert.ok(bank.every((g: any) => g.left > 0));
+    await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
+    assert.equal((await w.call('bank')).data.videos.find((g: any) => g.base === 'banked').left, 3);
+  });
+
   test('a folder lists the newest uploads first', async () => {
     const id = f.folder('LOOSE', root), now = Date.now();
     for (const [name, age] of [['3 CARS 1.mp4', 19 * DAY], ['FOCUS 1.mp4', 2 * MIN], ['FOCUS 2.mp4', MIN]] as const) f.add(id, name, mp4({ seed: ++seed % 250 })).created = now - age;

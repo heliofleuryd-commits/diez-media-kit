@@ -128,6 +128,7 @@ function route() {
   if (name === 'log') seenNews();
   if (name === 'ideas' && moved) loadIdeas();
   if (name === 'stats' && moved) loadStats();
+  if (name === 'reels' && moved) loadBank();
   bar.classList.remove('away'); movePill();
   renderJump();
   if (moved) {
@@ -253,7 +254,7 @@ $('refresh').onclick = async () => {
   btn.disabled = true; btn.classList.add('spin');
   try {
     await refresh();
-    await Promise.all([path.length ? open(true) : loadRoot(), checkConns()]);
+    await Promise.all([path.length ? open(true) : loadRoot(), checkConns(), bankList && loadBank(true)]);
     if (drive && !drive.error) toast(`Up to date. ${view ? plural(view.videos.length, 'reel') : 'Nothing'} in this folder.`);
   } catch (err) { toast(err.message); }
   finally { btn.disabled = false; btn.classList.remove('spin'); }
@@ -278,14 +279,14 @@ const RANGES = [['1', '24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 
 const inRange = (x, r) => r === 'all' || (r.includes('-') ? toInput(x.uploaded).startsWith(r) : x.uploaded > Date.now() - r * 86_400_000);
 let query = ''; // Searching looks through every upload in the folder, whatever the dates
 const found = name => query.toLowerCase().split(/\s+/).every(word => name.toLowerCase().includes(word));
-const shown = () => view.videos.filter(x => inBank(x) && (query ? found(x.name) : inRange(x, range)));
+const shown = () => view.videos.filter(x => (!focus || x.base === focus) && inBank(x) && (query ? found(x.name) : inRange(x, range)));
 const v1Of = base => view.videos.find(x => x.version === 1 && x.base === base);
 const chosen = () => view ? view.videos.filter(x => picks.has(x.id)) : [];
 const title = base => base.toUpperCase() || 'UNTITLED';
 const broken = x => checks.get(x.id) !== 'loading' && checks.get(x.id)?.errors.length > 0;
 
 function setRange(r) { range = r; query = $('search').value = ''; refilter(); }
-$('search').oninput = e => { query = e.target.value.trim(); if (view) refilter(); };
+$('search').oninput = e => { query = e.target.value.trim(); if (bank && !focus) renderBank(); else if (view) refilter(); };
 function refilter() {
   const list = shown();
   picks = new Set(list.filter(x => picks.has(x.id)).map(x => x.id)); // Nothing hidden stays ticked
@@ -293,6 +294,44 @@ function refilter() {
   renderFolder();
 }
 $('on-date').onchange = e => { if (view) setRange(e.target.value || 'all'); };
+
+// ---- Bank: every video with versions that are not on Instagram, from all the folders at once ----
+let bankList = null, bankErr = '', focus = null; // focus: the video opened from the shelf
+async function loadBank(force) {
+  if (bankList && !force) return renderBank();
+  renderBank();
+  try { bankList = (await api('bank')).videos; bankErr = ''; }
+  catch (err) { bankErr = err.resting ? 'The bank is back at 01:00, when the database starts its new day.' : err.message; }
+  renderBank();
+}
+function setBank(on) { bank = on; focus = null; query = $('search').value = ''; picks.clear(); renderBank(); if (view) refilter(); }
+async function openBook(g) {
+  focus = g.base; range = 'all'; path = g.path.slice(); picks.clear();
+  renderBank(); scrollTo(0, 0);
+  await open();
+}
+function renderBank() {
+  const mode = !bank ? 'browse' : focus ? 'focusmode' : 'shelfmode', l = bankList ?? [];
+  $('reels').classList.remove('browse', 'focusmode', 'shelfmode'); $('reels').classList.add(mode);
+  $('search').placeholder = bank ? 'Search the bank, like bugatti' : 'Search this folder';
+  $('bank-head').replaceChildren(...(focus ? [h('button', { type: 'button', class: 'btn small back', onclick: () => setBank(true) }, icon('back'), 'Bank')] : [
+    h('div', { class: 'total' }, h('b', { class: 'num' }, bankList ? String(l.length) : '–'),
+      h('p', { class: 'dim' }, bankList ? `${l.length === 1 ? 'video' : 'videos'} not on Instagram yet · ${plural(l.reduce((n, g) => n + g.left, 0), 'version')}` : bankErr ? 'Can\'t count right now' : 'Counting what is left…')),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[true, 'Bank'], [false, 'Folders']].map(([on, label]) => h('button', { type: 'button', 'aria-pressed': String(bank === on), onclick: () => setBank(on) }, label)))]));
+  if (mode !== 'shelfmode') return $('shelf').replaceChildren();
+  if (!bankList) return $('shelf').replaceChildren(bankErr ? h('div', { class: 'card empty bad' }, bankErr) : h('div', { class: 'shelf', role: 'status', 'aria-label': 'Loading the bank' }, Array.from({ length: 9 }, () => h('div', { class: 'book skel' }, h('i')))));
+  const hit = l.filter(g => !query || found(g.base)), top = Math.min(...l.map(g => g.path.length));
+  const book = g => h('button', { type: 'button', class: 'book', 'aria-label': `${title(g.base)}, ${g.left} of ${plural(g.total, 'version')} left`, onclick: () => openBook(g) },
+    picture(`/upload/api/preview?id=${encodeURIComponent(g.face)}`, h('span', { class: 'left num' }, g.left === g.total ? String(g.left) : `${g.left}/${g.total}`)),
+    h('b', {}, title(g.base)), g.path.length > top && h('small', { class: 'dim' }, g.path.at(-1).name));
+  const row = (name, hint, list) => list.length > 0 && h('section', {}, h('h2', { class: 'shelf-h' }, name, h('small', { class: 'num' }, String(list.length))), h('p', { class: 'dim shelf-p' }, hint), h('div', { class: 'shelf' }, list.map(book)));
+  $('shelf').replaceChildren(...[
+    !l.length && h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty'), h('p', {}, 'Every video in Drive is on Instagram or in its queue.')),
+    l.length > 0 && !hit.length && h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing in the bank called “${query}”`)),
+    row('Never posted', 'No version of these is on Instagram', hit.filter(g => g.left === g.total)),
+    row('Versions left', 'Some versions are out, these still have spare ones', hit.filter(g => g.left < g.total)),
+  ].filter(Boolean));
+}
 
 /** Ticks or unticks versions. Only one video can be scheduled at a time, so another one replaces the choice. */
 function pick(list, on) {
@@ -315,7 +354,7 @@ async function open(keep = false) {
   crumbs();
   if (!keep) {
     query = $('search').value = '';
-    view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren(); $('bank-head').replaceChildren();
+    view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren();
     $('folder').replaceChildren(h('div', { class: 'skels', role: 'status', 'aria-label': 'Loading from Google Drive' }, Array.from({ length: 4 }, () => h('div', { class: 'card skel' }, h('i'), h('div', {}, h('i'), h('i'))))));
     renderComposer();
   }
@@ -364,11 +403,7 @@ function renderFolder() {
   $('on-date').value = !query && range.includes('-') ? range : '';
   $('ranges').replaceChildren(...(v.videos.length ? RANGES : []).map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(!query && range === r), onclick: () => setRange(r) },
     label, h('small', { class: 'num' }, String(v.videos.filter(x => inBank(x) && inRange(x, r)).length)))));
-  const free = v.videos.filter(x => !x.used), names = new Set(free.map(x => x.base)).size;
-  $('bank-head').replaceChildren(
-    h('div', { class: 'total' }, h('b', { class: 'num' }, String(names)), h('p', { class: 'dim' }, `${names === 1 ? 'video' : 'videos'} not on Instagram yet · ${plural(free.length, 'version')}`)),
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[true, 'Bank', free.length], [false, 'Everything', v.videos.length]].map(([on, label, n]) =>
-      h('button', { type: 'button', 'aria-pressed': String(bank === on), onclick: () => { bank = on; refilter(); } }, label, h('small', { class: 'num' }, String(n))))));
+  const free = v.videos.filter(x => !x.used);
   const folders = v.folders.filter(f => found(f.name));
   if (folders.length) out.push(h('div', { class: 'folders' }, folders.map(f => h('button', { class: 'btn small', onclick: () => { path.push(f); open(); } }, icon('folder'), f.name))));
 
@@ -380,7 +415,7 @@ function renderFolder() {
       h('button', { class: 'btn', onclick: () => { setRange(range); $('search').focus(); } }, 'Clear search')));
   } else if (!list.length && bank && !free.length) {
     out.push(h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty here'), h('p', {}, 'Every video in this folder is on Instagram or in its queue.'),
-      h('button', { class: 'btn', onclick: () => { bank = false; refilter(); } }, 'Show everything')));
+      h('button', { class: 'btn', onclick: () => setBank(false) }, 'Show the folder')));
   } else if (!list.length) {
     const last = (bank ? free : v.videos)[0], span = range.includes('-') ? 'on that day' : range === '1' ? 'in the last 24 hours' : range === 'all' ? 'yet' : `in the last ${range} days`;
     out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, `No reels uploaded ${span}`),
@@ -602,6 +637,7 @@ async function send(body) {
   toast(`Scheduled ${plural(r.count, 'reel')}: ${when(r.first)}${r.count > 1 ? ` to ${when(r.last)}` : ''}, Spanish time.${r.facebook ? ` ${r.facebook}` : ''}`);
   await refresh();
   await open(true);
+  loadBank(true);
   showTab('queue');
 }
 

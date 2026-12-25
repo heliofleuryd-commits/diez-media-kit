@@ -388,3 +388,12 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
 /* Bank */
 #bank-head { display: grid; justify-items: center; gap: 14px; margin-bottom: 14px; } #bank-head:empty { display: none; }
+.shelfmode .bar, .shelfmode #crumbs, .shelfmode #folder, .focusmode .search, .focusmode .bar, .focusmode #crumbs, .focusmode .folders { display: none; }
+#bank-head .back { justify-self: start; }
+.shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; } @media (min-width: 681px) { .shelf { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 20px 14px; } }
+.shelf-h { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 2px; font-size: 17px; } .shelf-h small { font-size: 13px; font-weight: 700; color: var(--dim); } .shelf-p { font-size: 12px; margin-bottom: 12px; }
+.book { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; text-align: left; color: var(--text); transition: transform .18s cubic-bezier(.3, .9, .3, 1); } .book:active { transform: scale(.95); }
+.book .pic { aspect-ratio: 9 / 14; border-radius: 14px; box-shadow: 0 1px 2px rgb(15 15 20 / .1), 0 8px 18px rgb(15 15 20 / .1); } .book .pic > svg { width: 26px; height: 26px; }
+.book b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; } .book small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book .left { position: absolute; z-index: 1; top: 6px; right: 6px; padding: 2px 7px; border-radius: 999px; background: rgb(16 16 20 / .8); color: #fff; font-size: 11px; font-weight: 700; line-height: 1.5; }
+.book.skel > i { aspect-ratio: 9 / 14; border-radius: 14px; }

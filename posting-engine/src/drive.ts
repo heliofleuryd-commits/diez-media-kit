@@ -142,6 +142,24 @@ export async function folderContents(run: Run, id: string) {
   };
 }
 
+/** Every video below a folder, with the path to the folder it sits in. One question to Drive per folder. */
+export async function videosBelow(run: Run, path: { id: string; name: string }[]) {
+  const out: { f: DriveFile; path: { id: string; name: string }[] }[] = [];
+  let level = [path];
+  for (let depth = 0; level.length && depth < 5; depth++) {
+    const lists = await Promise.all(level.slice(0, 30).map(p => list(run, `'${assertId(p.at(-1)!.id)}' in parents`)));
+    const next: typeof level = [];
+    lists.forEach((files, i) => {
+      for (const f of files) {
+        if (f.mimeType === FOLDER) { if (!isKitFolder(f)) next.push([...level[i], { id: f.id, name: f.name }]); }
+        else if (f.mimeType.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name)) out.push({ f, path: level[i] });
+      }
+    });
+    level = next;
+  }
+  return out;
+}
+
 export async function folderName(run: Run, id: string) {
   return (await (await get(run, `files/${assertId(id)}?fields=name&supportsAllDrives=true`)).json<{ name: string }>()).name;
 }
