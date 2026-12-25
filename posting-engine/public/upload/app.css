@@ -332,7 +332,7 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .tabs { position: fixed; z-index: 7; left: 50%; right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; max-width: none; margin: 0; padding: 6px; border: 0; border-radius: 999px; background: rgb(255 255 255 / .74); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: 0 1px 0 rgb(255 255 255 / .9) inset, 0 0 0 1px rgb(15 15 20 / .06), 0 14px 34px rgb(15 15 20 / .18); transition: transform .42s cubic-bezier(.3, .9, .3, 1); }
 .tabs.away { transform: translate(-50%, calc(100% + 34px + env(safe-area-inset-bottom))); }
 .tabs button { position: relative; z-index: 1; flex: none; display: flex; align-items: center; justify-items: initial; gap: 0; min-height: 0; height: 46px; padding: 0 15px; border: 0; border-radius: 999px; background: none; color: var(--dim); font-size: 13px; font-weight: 700; line-height: 1; transition: color .25s; }
-.tabs button:hover { color: var(--text); } .tabs button:active { transform: scale(.94); }
+.tabs button:hover { color: var(--text); }
 .tabs svg { display: block; width: 22px; height: 22px; } .tabs button span { max-width: 0; margin-left: 0; overflow: hidden; opacity: 0; white-space: nowrap; transition: max-width .42s cubic-bezier(.3, .9, .3, 1), margin-left .42s, opacity .25s; }
 .tabs button[aria-selected=true] { background: none; color: #fff; } .tabs button[aria-selected=true] span { max-width: 90px; margin-left: 8px; opacity: 1; }
 .tabs .pill { position: absolute; z-index: 0; top: 6px; left: 0; height: 46px; border-radius: 999px; background: var(--text); transition: transform .42s cubic-bezier(.3, .9, .3, 1), width .42s cubic-bezier(.3, .9, .3, 1); }
@@ -363,3 +363,28 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .calmcard { padding: 28px 22px; display: grid; gap: 8px; justify-items: center; text-align: center; } .calmcard svg { width: 34px; height: 34px; color: var(--dim); stroke-width: 1.6; }
 
 .meter { display: block; }
+
+/* The tab bar under a finger: nothing scrolls or gets selected, and it lifts a little */
+.tabs { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; transition: transform .42s cubic-bezier(.3, .9, .3, 1), box-shadow .3s; }
+.tabs.held { transform: translateX(-50%) scale(1.045); box-shadow: 0 1px 0 rgb(255 255 255 / .9) inset, 0 0 0 1px rgb(15 15 20 / .06), 0 20px 44px rgb(15 15 20 / .26); }
+.tabs button { justify-content: center; } .tabs button:focus-visible { outline: 3px solid #a78bfa; outline-offset: 2px; }
+.tabs button svg { transition: transform .3s cubic-bezier(.3, 1.4, .4, 1); } .tabs.held button[aria-selected=true] svg { transform: scale(1.12); }
+@media (max-width: 680px) { .tabs button { width: 52px; padding: 0; transition: color .25s, width .42s cubic-bezier(.3, .9, .3, 1); } .tabs button[aria-selected=true] { width: var(--on, 52px); } }
+
+/* Pages come in from the side you moved to */
+#app { overflow-x: clip; }
+.in-r { animation: in-r .36s cubic-bezier(.2, .8, .2, 1); } .in-l { animation: in-l .36s cubic-bezier(.2, .8, .2, 1); } .in-up { animation: rise .36s cubic-bezier(.2, .8, .2, 1); }
+@keyframes in-r { from { opacity: 0; transform: translateX(26px); } } @keyframes in-l { from { opacity: 0; transform: translateX(-26px); } }
+
+/* Things give a little under a finger; pictures fade in */
+.vid, .open, .pop-row, .btn, .seg button, .ver, .dates button, .tile .pic { transition: transform .18s cubic-bezier(.3, .9, .3, 1), background-color .2s, color .2s, box-shadow .2s; }
+.vid:active, .open:active, .pop-row:active, .ver:active { transform: scale(.975); } .btn:active, .seg button:active, .dates button:active { transform: scale(.94); } .tile label:active .pic { transform: scale(.96); }
+.pic img { opacity: 0; transition: opacity .35s; } .pic img.ok { opacity: 1; }
+.seg button { transition: transform .18s, background-color .25s, color .25s, box-shadow .25s; }
+
+/* While Google Drive answers */
+.skels { display: grid; gap: 12px; } .skel { display: flex; gap: 14px; align-items: center; padding: 14px; } .skel > i { width: 48px; height: 64px; border-radius: 10px; flex: none; } .skel > div { flex: 1; display: grid; gap: 10px; } .skel div i { height: 12px; border-radius: 6px; width: 55%; } .skel div i + i { width: 32%; }
+.skel i { display: block; background: linear-gradient(100deg, #ececf1 30%, #f7f7fa 50%, #ececf1 70%) 0 0 / 300% 100%; animation: shine 1.3s linear infinite; } @keyframes shine { to { background-position: -150% 0; } }
+
+/* Bank */
+#bank-head { display: grid; justify-items: center; gap: 14px; margin-bottom: 14px; } #bank-head:empty { display: none; }

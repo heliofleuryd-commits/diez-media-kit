@@ -111,7 +111,7 @@ let at = '', from = 'home'; // from: the tab a video was opened from
 function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
-  const key = `${name}=${arg ?? ''}`, moved = key !== at;
+  const key = `${name}=${arg ?? ''}`, moved = key !== at, was = TABS.indexOf(at.split('=')[0]), to = TABS.indexOf(name);
   if (moved) scrolls[at] = scrollY;
   if (name !== 'video') from = name;
   for (const t in PANELS) $(PANELS[t]).hidden = t !== name;
@@ -128,29 +128,76 @@ function route() {
   if (name === 'log') seenNews();
   if (name === 'ideas' && moved) loadIdeas();
   if (name === 'stats' && moved) loadStats();
-  $('app').querySelector('.tabs').classList.remove('away'); movePill();
+  bar.classList.remove('away'); movePill();
   renderJump();
-  if (moved) { at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0); }
+  if (moved) {
+    at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0);
+    const el = $(name === 'video' ? 'video' : PANELS[name]); // The page comes in from the side you moved to
+    el.classList.remove('in-l', 'in-r', 'in-up'); void el.offsetWidth;
+    el.classList.add(was < 0 || to < 0 || was === to ? 'in-up' : to > was ? 'in-r' : 'in-l');
+  }
 }
 addEventListener('hashchange', route);
 $('tab-log').onclick = () => showTab(here().name === 'log' ? 'home' : 'log');
-/** The dark pill of the tab bar slides under the tab you are on, and follows it while its name opens. */
-function movePill() {
-  const on = document.querySelector('.tabs [aria-selected=true]'), pill = document.querySelector('.tabs .pill');
-  pill.hidden = !on;
-  if (on) { pill.style.width = `${on.offsetWidth}px`; pill.style.transform = `translateX(${on.offsetLeft}px)`; }
+/** The tab bar. On a phone only the tab you are on shows its name, in a slot of one fixed width, so the dark pill knows where to land before anything has moved. */
+const bar = document.querySelector('.tabs'), pill = bar.querySelector('.pill');
+const PAD = 6, GAP = 2, ICON = 52; // As in app.css
+let onW = ICON, held = null, lastHold = 0; // held: a finger is on the bar
+const nowTab = () => TABS.find(t => $(`tab-${t}`).getAttribute('aria-selected') === 'true');
+/** Where each tab sits when `on` is the chosen one. */
+function slots(on) {
+  if (!phone.matches) return TABS.map(t => ({ t, x: $(`tab-${t}`).offsetLeft, w: $(`tab-${t}`).offsetWidth }));
+  let x = PAD;
+  return TABS.map(t => { const slot = { t, x, w: t === on ? onW : ICON }; x += slot.w + GAP; return slot; });
 }
-if ('ResizeObserver' in window) { const ro = new ResizeObserver(movePill); for (const t of TABS) ro.observe($(`tab-${t}`)); }
+function movePill() {
+  onW = ICON + 8 + Math.max(...TABS.map(t => $(`tab-${t}`).querySelector('span').scrollWidth));
+  bar.style.setProperty('--on', `${onW}px`);
+  const on = nowTab(), slot = slots(on).find(x => x.t === on);
+  pill.hidden = !slot;
+  if (!slot) return;
+  const lean = held ? Math.max(-9, Math.min(9, (held.x - slot.x - slot.w / 2) / 4)) : 0; // Under a finger it leans towards it
+  pill.style.width = `${slot.w}px`; pill.style.transform = `translateX(${slot.x + lean}px)`;
+}
+addEventListener('resize', movePill); phone.addEventListener('change', movePill); document.fonts?.ready.then(movePill);
 // The bar gets out of the way while you read down, and is back as soon as you scroll up
 let lastY = 0;
 addEventListener('scroll', () => {
-  const y = Math.max(scrollY, 0), bar = document.querySelector('.tabs');
+  const y = Math.max(scrollY, 0);
   if (Math.abs(y - lastY) < 8) return;
-  bar.classList.toggle('away', y > lastY && y > 120 && y + innerHeight < document.documentElement.scrollHeight - 40);
+  bar.classList.toggle('away', !held && y > lastY && y > 120 && y + innerHeight < document.documentElement.scrollHeight - 40);
   lastY = y; closePop();
 }, { passive: true });
+// A tap switches as the finger lands. Keep it down and slide, and the tabs change under it.
+const inBar = e => { const r = bar.getBoundingClientRect(); return e.clientX - r.left - (r.width - bar.offsetWidth) / 2; };
+const tabAt = x => { const l = slots(nowTab()); return (l.find(slot => x < slot.x + slot.w + GAP / 2) ?? l.at(-1)).t; };
+function goTab(t, swap) {
+  if (here().name === t) return false;
+  if (swap) { history.replaceState(null, '', `#${t}`); route(); } else showTab(t);
+  return true;
+}
+bar.addEventListener('pointerdown', e => {
+  if (e.button || held) return;
+  held = { id: e.pointerId, x: inBar(e) };
+  try { bar.setPointerCapture(e.pointerId); } catch { /* Nothing to hold on to */ }
+  bar.classList.add('held');
+  held.changed = goTab(tabAt(held.x));
+  movePill();
+});
+bar.addEventListener('pointermove', e => {
+  if (held?.id !== e.pointerId) return;
+  held.x = inBar(e);
+  if (goTab(tabAt(held.x), true)) held.changed = true;
+  movePill();
+});
+for (const type of ['pointerup', 'pointercancel']) bar.addEventListener(type, e => {
+  if (held?.id !== e.pointerId) return;
+  if (!held.changed && type === 'pointerup' && scrollY > 0) scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); // A tap on the tab you are on goes back to the top
+  held = null; lastHold = performance.now(); bar.classList.remove('held'); movePill();
+});
+bar.addEventListener('contextmenu', e => e.preventDefault()); // A long hold is for sliding
 for (const t of TABS) {
-  $(`tab-${t}`).onclick = () => showTab(t);
+  $(`tab-${t}`).onclick = () => { if (performance.now() - lastHold > 500) showTab(t); }; // The keyboard, and screen readers
   $(`tab-${t}`).onkeydown = e => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (step) { const next = TABS.at((TABS.indexOf(t) + step) % TABS.length); showTab(next); $(`tab-${next}`).focus(); }
@@ -223,13 +270,15 @@ let drafts = new Map(); // capKey -> caption as edited on the page
 let opened = new Set(); // Videos whose versions are showing
 let nextStart = null;
 
-// Which uploads to show: a number of days, 'all', or one Spanish date. Every visit starts with the last 24 hours.
-let range = '1';
+// Which uploads to show: a number of days, 'all', or one Spanish date
+let range = 'all';
+let bank = true; // The Bank: only what is not on Instagram, posted or queued. Off: everything in the folder.
+const inBank = x => !bank || !x.used;
 const RANGES = [['1', '24 hours'], ['3', '3 days'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
 const inRange = (x, r) => r === 'all' || (r.includes('-') ? toInput(x.uploaded).startsWith(r) : x.uploaded > Date.now() - r * 86_400_000);
 let query = ''; // Searching looks through every upload in the folder, whatever the dates
 const found = name => query.toLowerCase().split(/\s+/).every(word => name.toLowerCase().includes(word));
-const shown = () => view.videos.filter(x => query ? found(x.name) : inRange(x, range));
+const shown = () => view.videos.filter(x => inBank(x) && (query ? found(x.name) : inRange(x, range)));
 const v1Of = base => view.videos.find(x => x.version === 1 && x.base === base);
 const chosen = () => view ? view.videos.filter(x => picks.has(x.id)) : [];
 const title = base => base.toUpperCase() || 'UNTITLED';
@@ -243,7 +292,7 @@ function refilter() {
   opened = new Set(list.length && (!query || new Set(list.map(x => x.base)).size === 1) ? [chosen()[0]?.base ?? list[0].base] : []);
   renderFolder();
 }
-$('on-date').onchange = e => { if (view) setRange(e.target.value || '1'); };
+$('on-date').onchange = e => { if (view) setRange(e.target.value || 'all'); };
 
 /** Ticks or unticks versions. Only one video can be scheduled at a time, so another one replaces the choice. */
 function pick(list, on) {
@@ -266,8 +315,8 @@ async function open(keep = false) {
   crumbs();
   if (!keep) {
     query = $('search').value = '';
-    view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren();
-    $('folder').replaceChildren(h('div', { class: 'card empty' }, 'Loading from Google Drive…'));
+    view = null; picks.clear(); trials.clear(); drafts.clear(); $('ranges').replaceChildren(); $('bank-head').replaceChildren();
+    $('folder').replaceChildren(h('div', { class: 'skels', role: 'status', 'aria-label': 'Loading from Google Drive' }, Array.from({ length: 4 }, () => h('div', { class: 'card skel' }, h('i'), h('div', {}, h('i'), h('i'))))));
     renderComposer();
   }
   try {
@@ -306,7 +355,7 @@ async function runChecks() {
 
 const mb = n => `${Math.round(n / 1e6)} MB`;
 /** A picture that leaves the plain background when there is none. */
-const picture = (url, ...kids) => h('span', { class: 'pic' }, icon('film'), h('img', { src: url, alt: '', loading: 'lazy', onerror: e => e.target.remove() }), ...kids);
+const picture = (url, ...kids) => h('span', { class: 'pic' }, icon('film'), h('img', { src: url, alt: '', loading: 'lazy', onload: e => e.target.classList.add('ok'), onerror: e => e.target.remove() }), ...kids);
 const previewUrl = x => `/upload/api/preview?id=${encodeURIComponent(x.id)}`;
 const thumbUrl = id => `/upload/api/thumb?id=${encodeURIComponent(id)}`;
 
@@ -314,7 +363,12 @@ function renderFolder() {
   const v = view, out = [];
   $('on-date').value = !query && range.includes('-') ? range : '';
   $('ranges').replaceChildren(...(v.videos.length ? RANGES : []).map(([r, label]) => h('button', { type: 'button', 'aria-pressed': String(!query && range === r), onclick: () => setRange(r) },
-    label, h('small', { class: 'num' }, String(v.videos.filter(x => inRange(x, r)).length)))));
+    label, h('small', { class: 'num' }, String(v.videos.filter(x => inBank(x) && inRange(x, r)).length)))));
+  const free = v.videos.filter(x => !x.used), names = new Set(free.map(x => x.base)).size;
+  $('bank-head').replaceChildren(
+    h('div', { class: 'total' }, h('b', { class: 'num' }, String(names)), h('p', { class: 'dim' }, `${names === 1 ? 'video' : 'videos'} not on Instagram yet · ${plural(free.length, 'version')}`)),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[true, 'Bank', free.length], [false, 'Everything', v.videos.length]].map(([on, label, n]) =>
+      h('button', { type: 'button', 'aria-pressed': String(bank === on), onclick: () => { bank = on; refilter(); } }, label, h('small', { class: 'num' }, String(n))))));
   const folders = v.folders.filter(f => found(f.name));
   if (folders.length) out.push(h('div', { class: 'folders' }, folders.map(f => h('button', { class: 'btn small', onclick: () => { path.push(f); open(); } }, icon('folder'), f.name))));
 
@@ -324,8 +378,11 @@ function renderFolder() {
   } else if (!list.length && query) {
     out.push(h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing here called “${query}”`), h('p', {}, 'Search looks at the file names in this folder.'),
       h('button', { class: 'btn', onclick: () => { setRange(range); $('search').focus(); } }, 'Clear search')));
+  } else if (!list.length && bank && !free.length) {
+    out.push(h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty here'), h('p', {}, 'Every video in this folder is on Instagram or in its queue.'),
+      h('button', { class: 'btn', onclick: () => { bank = false; refilter(); } }, 'Show everything')));
   } else if (!list.length) {
-    const last = v.videos[0], span = range.includes('-') ? 'on that day' : range === '1' ? 'in the last 24 hours' : `in the last ${range} days`;
+    const last = (bank ? free : v.videos)[0], span = range.includes('-') ? 'on that day' : range === '1' ? 'in the last 24 hours' : range === 'all' ? 'yet' : `in the last ${range} days`;
     out.push(h('div', { class: 'card empty' }, icon('film'), h('h2', {}, `No reels uploaded ${span}`),
       h('p', {}, `Your newest is ${last.name.replace(/\.[^.]+$/, '')}, from ${when(last.uploaded)}.`),
       h('button', { class: 'btn primary', onclick: () => setRange(toInput(last.uploaded).slice(0, 10)) }, 'Show that day')));
@@ -345,7 +402,7 @@ function kitTag(group, word, own, shared) {
 }
 
 function videoCard(base, group) {
-  const kit = view.kits[base], isOpen = opened.has(base), left = group.filter(x => !x.used), face = group.find(x => x.version === 1) ?? group[0];
+  const kit = view.kits[base], isOpen = opened.has(base), left = group.filter(x => !x.used), face = group.find(x => x.version === 1) ?? group[0], every = view.videos.filter(x => x.base === base).length;
   const tiles = h('ul', { class: 'tiles', id: `tiles-${group[0].id}`, hidden: !isOpen });
   const fill = () => { if (!tiles.childElementCount) tiles.replaceChildren(...group.map(tile)); };
   if (isOpen) fill();
@@ -357,7 +414,7 @@ function videoCard(base, group) {
     renderPicks();
   } }, picture(kit.thumb ? thumbUrl(kit.thumb.id) : previewUrl(face)),
   h('div', {}, h('h3', {}, title(base)),
-    h('p', { class: 'dim num' }, `${plural(group.length, 'version')}, ${when(group[0].uploaded)}`),
+    h('p', { class: 'dim num' }, `${bank && group.length < every ? `${group.length} of ${every} versions left` : plural(group.length, 'version')}, ${when(group[0].uploaded)}`),
     h('div', { class: 'tags' },
       h('span', { class: 'tag pick', id: `picked-${group[0].id}`, hidden: true }),
       kitTag(group, 'caption', x => x.ownCaption, kit.captionId),
