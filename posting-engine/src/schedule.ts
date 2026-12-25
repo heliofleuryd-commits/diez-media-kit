@@ -2,6 +2,7 @@ import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, putSetting, 
 import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile } from './drive.ts';
 import { randomToken } from './crypto.ts';
 import { recentNotices } from './notify.ts';
+import { setCover } from './platforms/youtube.ts';
 import type { VideoInfo } from './mp4.ts';
 import { checkCaption, checkFacebook, checkInstagram, checkThumb, checkYoutube, parseVersion, peak24h, stem } from './rules.ts';
 import { parseSpain, peakTimes } from './time.ts';
@@ -380,6 +381,53 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
     throw e;
   }
   return { batchId, count: picked.length, first: Math.min(...picked.map(p => p.at)), last: Math.max(...picked.map(p => p.at)) };
+}
+
+export interface CoversInput {
+  /** The Drive folder with the covers. Each is named after its video: NAME 1.jpg for NAME 1.mp4 */
+  folderId: string;
+  /** caption: replaces the post's own, as long as the upload hasn't started */
+  items: { id: string; caption?: string }[];
+}
+
+/** Gives YouTube posts a cover afterwards: a live Short gets it now, a planned one when it goes public. */
+export async function youtubeCovers(run: Run, input: CoversInput) {
+  const items = Array.isArray(input.items) ? input.items : [];
+  if (!items.length) throw new UserError('Pick at least one post.');
+  if (items.length > 10) throw new UserError('At most 10 posts at once.');
+  const { images } = await folderContents(run, input.folderId), dry = isDry(run.env);
+  const one = async (i: CoversInput['items'][number]) => {
+    const p = await run.first<PostRow & { dry_run: number }>("SELECT * FROM posts WHERE id = ? AND platform = 'youtube'", String(i.id));
+    if (!p || Boolean(p.dry_run) !== dry) throw new UserError('Post not found.');
+    const live = p.status === 'posted';
+    if (!live && !['scheduled', 'preparing', 'ready'].includes(p.status)) throw new UserError('This post is not live and not planned.');
+    const cover = named(images, stem(p.file_name).trim().toLowerCase());
+    if (!cover) throw new UserError('No cover with this name in the folder.');
+    const { errors } = checkThumb({ size: Number(cover.size ?? 0) });
+    if (errors.length) throw new UserError(errors);
+    const caption = typeof i.caption === 'string' ? i.caption.replace(/\r\n?/g, '\n').trim() : '';
+    if (caption) {
+      if (p.status !== 'scheduled' || p.remote_id) throw new UserError('The video is already uploaded, so its caption stays.');
+      const wrong = checkCaption(caption);
+      if (wrong.length) throw new UserError(wrong);
+    }
+    if (live && !dry) await setCover(run, p.remote_id!, cover.id);
+    const asset = crypto.randomUUID();
+    const done = await run.batch([
+      run.stmt("INSERT INTO assets (id, batch_id, kind, drive_file_id, name, mime, md5, size, token) VALUES (?, ?, 'thumb', ?, ?, 'image/jpeg', ?, ?, ?)",
+        asset, p.batch_id, cover.id, cover.name, cover.md5Checksum, Number(cover.size), randomToken()),
+      run.stmt('UPDATE posts SET thumb_asset_id = ?, own_caption = COALESCE(?, own_caption) WHERE id = ? AND status = ?', asset, caption || null, p.id, p.status),
+    ]);
+    if (!done[1].meta.changes) throw new UserError('It changed a moment ago. Try again.');
+    return p.file_name;
+  };
+  const results: { id: string; file?: string; error?: string }[] = [];
+  // One bad cover doesn't stop the rest
+  for (const i of items) {
+    try { results.push({ id: i.id, file: await one(i) }); }
+    catch (e) { results.push({ id: i.id, error: (e as Error).message }); }
+  }
+  return { results };
 }
 
 // ---- Everything the page shows ----

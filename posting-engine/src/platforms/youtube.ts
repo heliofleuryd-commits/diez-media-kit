@@ -129,6 +129,13 @@ async function upload(run: Run, p: WorkRow, session: string): Promise<Uploaded> 
   throw new Error(`The upload to YouTube broke off (${problem})`);
 }
 
+/** Puts a JPEG from Drive on a video, also on one that is already public. */
+export async function setCover(run: Run, videoId: string, fileId: string) {
+  const img = await (await download(run, fileId)).arrayBuffer();
+  await send(run, await token(run), `/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=${encodeURIComponent(videoId)}`,
+    { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: img });
+}
+
 interface Video {
   status?: { uploadStatus?: string; privacyStatus?: string; failureReason?: string; rejectionReason?: string };
   processingDetails?: { processingStatus?: string };
@@ -166,8 +173,7 @@ export const youtube: Platform = {
     let note: string | undefined;
     // A missing cover is not worth losing the post over
     if (hasThumb(p)) try {
-      const img = await (await download(run, p.t_file_id)).arrayBuffer();
-      await send(run, key, `/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=${encodeURIComponent(p.remote_id!)}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: img });
+      await setCover(run, p.remote_id!, p.t_file_id);
     } catch (e) { note = `Custom thumbnail not set: ${(e as Error).message}`; }
     const v = await call<Video>(run, key, '/youtube/v3/videos?part=status', jsonBody('PUT', publicBody(p)));
     if (v.status?.privacyStatus !== 'public') throw new Error('YouTube kept the video private');
