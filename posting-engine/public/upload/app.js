@@ -252,6 +252,7 @@ async function resume() {
 $('refresh').onclick = async () => {
   const btn = $('refresh');
   btn.disabled = true; btn.classList.add('spin');
+  newer();
   try {
     await refresh();
     await Promise.all([path.length ? open(true) : loadRoot(), checkConns(), bankList && loadBank(true)]);
@@ -1289,7 +1290,15 @@ async function turnOff() {
   catch (err) { toast(err.message); }
   renderPhone(); renderHome();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) { refresh().catch(() => {}); if (here().name === 'ideas') loadIdeas(); } });
+/** A newer version of the app is out: load it, unless you are in the middle of something. Works while the database rests too. */
+let myBuild = null;
+async function newer() {
+  const { build } = await api('version').catch(() => ({}));
+  if (!build) return;
+  if (myBuild && build !== myBuild && !picks.size && !document.querySelector('dialog[open]')) return location.reload();
+  myBuild ??= build;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) { newer(); refresh().catch(() => {}); if (here().name === 'ideas') loadIdeas(); } });
 
 async function loadRoot() {
   try { path = (await api('root')).path; }
@@ -1310,6 +1319,6 @@ async function start() {
   let beat = 0; // The clock ticks every 20 seconds; the server is asked once a minute, which keeps the free database well within its day
   timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 3 === 0) refresh().catch(() => {}); }, 20_000);
   if (inApp) document.body.classList.add('app');
-  await Promise.all([loadRoot(), checkConns(), startPhone()]);
+  await Promise.all([loadRoot(), checkConns(), startPhone(), newer()]);
 }
 start();

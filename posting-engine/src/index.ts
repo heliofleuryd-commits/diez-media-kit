@@ -79,6 +79,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST idea': return json(await addIdea(run, (await req.json<{ text: string }>()).text));
     case 'POST idea-change': await changeIdea(run, await req.json()); return json({ ok: true });
     case 'POST idea-delete': await deleteIdea(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
+    case 'GET version': return json({ build: env.VERSION?.id ?? '' }); // Asks nothing of the database, so the app can update itself while that rests
     case 'GET state': return json(await state(run));
     case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
     case 'GET bank': return json(await bankView(run));
