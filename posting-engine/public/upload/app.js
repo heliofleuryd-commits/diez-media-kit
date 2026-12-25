@@ -14,7 +14,7 @@ function h(tag, props, ...kids) {
 
 // ---- Server ----
 class ApiError extends Error {
-  constructor(data, status) { super(data.error ?? `Server error (${status})`); this.problems = data.problems ?? [this.message]; this.confirm = data.confirm; }
+  constructor(data, status) { super(data.error ?? `Server error (${status})`); this.problems = data.problems ?? [this.message]; this.confirm = data.confirm; this.resting = data.resting === true; }
 }
 async function api(path, body) {
   let res;
@@ -103,7 +103,7 @@ $('login').onsubmit = async e => {
 };
 
 // ---- Where you are: #home, #reels, #reels=caption, #queue, #log, #video=ID. In the address, so swiping back works. ----
-const TABS = ['home', 'reels', 'ideas', 'log'], PANELS = { home: 'home', reels: 'reels', ideas: 'ideas', log: 'log-panel', queue: 'queue-panel' }; // The queue has its own button at the top
+const TABS = ['home', 'reels', 'ideas', 'stats'], PANELS = { home: 'home', reels: 'reels', ideas: 'ideas', stats: 'stats', log: 'log-panel', queue: 'queue-panel' }; // Updates has its own button at the top
 const phone = matchMedia('(max-width: 680px)');
 const here = () => { const [name, arg] = location.hash.slice(1).split('='); return { name: PANELS[name] || (name === 'video' && arg) ? name : phone.matches || inApp ? 'home' : 'reels', arg }; };
 const scrolls = {};
@@ -115,7 +115,8 @@ function route() {
   if (moved) scrolls[at] = scrollY;
   if (name !== 'video') from = name;
   for (const t in PANELS) $(PANELS[t]).hidden = t !== name;
-  $('tab-queue').setAttribute('aria-pressed', String((name === 'video' ? from : name) === 'queue'));
+  $('tab-log').setAttribute('aria-pressed', String(name === 'log'));
+  closePop(true);
   for (const t of TABS) {
     const on = t === (name === 'video' ? from : name);
     $(`tab-${t}`).setAttribute('aria-selected', String(on));
@@ -126,11 +127,28 @@ function route() {
   if (name === 'video') renderVideo(arg);
   if (name === 'log') seenNews();
   if (name === 'ideas' && moved) loadIdeas();
+  if (name === 'stats' && moved) loadStats();
+  $('app').querySelector('.tabs').classList.remove('away'); movePill();
   renderJump();
   if (moved) { at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0); }
 }
 addEventListener('hashchange', route);
-$('tab-queue').onclick = openCalendar;
+$('tab-log').onclick = () => showTab(here().name === 'log' ? 'home' : 'log');
+/** The dark pill of the tab bar slides under the tab you are on, and follows it while its name opens. */
+function movePill() {
+  const on = document.querySelector('.tabs [aria-selected=true]'), pill = document.querySelector('.tabs .pill');
+  pill.hidden = !on;
+  if (on) { pill.style.width = `${on.offsetWidth}px`; pill.style.transform = `translateX(${on.offsetLeft}px)`; }
+}
+if ('ResizeObserver' in window) { const ro = new ResizeObserver(movePill); for (const t of TABS) ro.observe($(`tab-${t}`)); }
+// The bar gets out of the way while you read down, and is back as soon as you scroll up
+let lastY = 0;
+addEventListener('scroll', () => {
+  const y = Math.max(scrollY, 0), bar = document.querySelector('.tabs');
+  if (Math.abs(y - lastY) < 8) return;
+  bar.classList.toggle('away', y > lastY && y > 120 && y + innerHeight < document.documentElement.scrollHeight - 40);
+  lastY = y; closePop();
+}, { passive: true });
 for (const t of TABS) {
   $(`tab-${t}`).onclick = () => showTab(t);
   $(`tab-${t}`).onkeydown = e => {
@@ -569,20 +587,29 @@ function postRow(p) {
       }) }, 'Cancel')));
 }
 
-let lastState = '';
+let lastState = '', stale = '';
+/** The last good answer, kept on this device: shown while the server can't be reached or the database rests. */
+const savedState = () => { try { return JSON.parse(localStorage.getItem('state') ?? 'null'); } catch { return null; } };
 async function refresh() {
-  const s = await api('state');
+  let s;
+  try { s = await api('state'); stale = ''; try { localStorage.setItem('state', JSON.stringify(s)); } catch { /* Full: it just isn't kept */ } }
+  catch (err) {
+    if (!$('login').hidden) throw err;
+    s = state ?? savedState();
+    if (!s) throw err;
+    stale = `${err.resting ? 'The database has used up today\'s free allowance, so Posting Studio rests until 01:00.' : err.message} This is the plan as it was at ${when(s.now)}.${err.resting ? ' Posts already set up on Facebook still go out.' : ''}`;
+  }
   if (state && s.build !== state.build && !document.hidden && !picks.size && !document.querySelector('dialog[open]')) return location.reload(); // A newer version of the app is out
   tick();
-  const same = JSON.stringify({ ...s, now: 0 });
+  const same = JSON.stringify({ ...s, now: 0, stale });
   if (same === lastState) return; // Keeps focus and scroll where they are
   lastState = same; state = s;
   $('loading')?.remove();
   if (s.driveError) drive = { error: s.driveError };
   renderConns();
 
-  $('usage').textContent = `Last 24 hours: Instagram ${s.usage.instagram.join('/')}, Facebook ${s.usage.facebook.join('/')}, YouTube ${s.usage.youtube.join('/')}`;
   $('banners').replaceChildren(...[
+    stale && h('div', { class: 'banner rest' }, h('p', {}, stale)),
     s.paused && h('div', { class: 'banner stop' }, h('p', {}, `The queue is stopped. ${s.paused}`), h('button', { class: 'btn small', onclick: resume }, 'Check and resume')),
     (!s.drive || s.driveError) && h('div', { class: 'banner stop' }, h('p', {}, s.driveError ?? 'Google Drive is not connected.'), h('a', { class: 'btn small', href: '/upload/oauth/google/start' }, 'Connect Google Drive')),
     s.youtube.error && h('div', { class: 'banner stop' }, h('p', {}, s.youtube.error), h('a', { class: 'btn small', href: '/upload/oauth/youtube/start' }, 'Connect YouTube')),
@@ -591,13 +618,11 @@ async function refresh() {
   ].filter(Boolean));
 
   const groups = byVideo();
-  renderHome(); renderNews();
+  renderHome(); renderNews(); if (here().name === 'stats') renderStats();
   if (here().name === 'video') renderVideo(here().arg);
   // Newest first, for the videos and for the posts inside each one. A post without a time yet (Facebook, YouTube) comes after the rest, so it is the newest.
   const time = p => p.published_at ?? p.due_at ?? Infinity, last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
-  const sorted = [...groups.values()].map(g => [...g].reverse().sort((a, b) => (time(a) === time(b) ? 0 : time(b) - time(a)))).sort((a, b) => last(b) - last(a)), left = s.posts.filter(p => OPEN.includes(p.status)).length;
-  $('queue-count').hidden = !left;
-  $('queue-count').textContent = left;
+  const sorted = [...groups.values()].map(g => [...g].reverse().sort((a, b) => (time(a) === time(b) ? 0 : time(b) - time(a)))).sort((a, b) => last(b) - last(a));
   $('queue').replaceChildren(...(sorted.length ? sorted.map(g => h('div', { class: 'group' },
     h('div', { class: 'head' }, h('h2', {}, h('a', { href: `#video=${g[0].batch_id}` }, g[0].video_name)),
       g.filter(p => OPEN.includes(p.status)).length > 1 && h('button', { class: 'btn small', onclick: () => ask({
@@ -667,28 +692,129 @@ function headline(g) {
   return [last ? `Done at ${soon(last)}` : g.every(p => ['cancelled', 'skipped'].includes(p.status)) ? 'Cancelled' : 'Nothing went out'];
 }
 const face = g => { const t = order(g).find(p => p.thumb)?.thumb ?? g.find(p => p.thumb)?.thumb; return t ? picture(thumbUrl(t)) : h('span', { class: 'pic' }, icon('film')); };
-const homeShow = { platform: '', kind: '', day: '' }; // '' is everything, and for the day it is today
+const homeShow = { platform: '', kind: '', day: '', month: '' }; // '' is everything, for the day it is today, and for the month the one of that day
 const KINDS = { new: 'New', repost: 'Reposts' }, unfolded = new Set();
 const dayOf = p => { const t = p.published_at ?? p.due_at; return t ? toInput(t).slice(0, 10) : ''; };
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dayName = (day, today) => day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : day === addDays(today, -1) ? 'Yesterday' : dayOnly.format(Date.parse(`${day}T12:00Z`));
 const kindOf = p => nameOf(p).repost ? 'repost' : 'new';
-function goDay(day) { homeShow.day = day === toInput(Date.now()).slice(0, 10) ? '' : day; renderHome(); scrollTo(0, 0); }
-/** The calendar button at the top: Home, with the date picker open. */
-function openCalendar() {
-  showTab('home'); route();
-  const input = $('home-day');
-  if (!input) return;
-  try { input.showPicker(); } catch { input.focus(); }
+const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' });
+const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+let homeFresh = false, shownTotal = null; // homeFresh: the list comes in one by one after you chose something, not on every refresh
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function goDay(day, top = true) { homeFresh = true; homeShow.day = day === toInput(Date.now()).slice(0, 10) ? '' : day; homeShow.month = ''; renderHome(); if (top) scrollTo(0, 0); }
+/** The calendar button at the top: Home, on today. */
+function openCalendar() { showTab('home'); route(); goDay(toInput(Date.now()).slice(0, 10)); }
+
+/** Turns the page of the calendar: up and over to the next month, back down to the one before. */
+function goMonth(month, by) {
+  const old = $('home').querySelector('.sheet').cloneNode(true);
+  homeShow.month = month; renderHome();
+  const wall = $('home').querySelector('.wall'), now = wall.querySelector('.sheet'), turning = by > 0 ? old : now;
+  $('home').querySelector(`[data-month="${by}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  old.inert = true; old.setAttribute('aria-hidden', 'true'); old.classList.add('old');
+  wall.append(old); turning.classList.add(by > 0 ? 'up' : 'down');
+  setTimeout(() => { old.remove(); now.classList.remove('down'); }, 620); // As long as page-up in app.css
 }
+
+/** A day's videos as a small stack of covers, the new ones on top. */
+function stackOf(posts) {
+  const faces = new Map();
+  for (const p of posts.filter(p => p.thumb).sort((a, b) => (kindOf(a) > kindOf(b)) - (kindOf(a) < kindOf(b)) || (a.due_at ?? 0) - (b.due_at ?? 0))) if (!faces.has(nameOf(p).name)) faces.set(nameOf(p).name, p);
+  const l = [...faces.values()];
+  return l.length > 0 && h('span', { class: `stack${l.length > 1 ? ' n2' : ''}${l.length > 2 ? ' more' : ''}` }, l.slice(0, 2).map(p => picture(thumbUrl(p.thumb))));
+}
+let folded = localStorage.getItem('fold') === '1', homeDays = new Map(), pop = null;
+/** Folded, the calendar is the week of the chosen day. */
+function setFold(on) {
+  folded = on; localStorage.setItem('fold', on ? '1' : '');
+  if (on && homeShow.month) { homeShow.month = ''; return renderHome(); }
+  const wall = $('home').querySelector('.wall');
+  wall.classList.toggle('folded', on);
+  setTimeout(renderHome, calm() ? 0 : 430); // Then the arrows step by week, or by month again
+}
+/** A month on the wall. Each day shows its videos; a tap opens the day. */
+function calendar(posts, { day, today, first }) {
+  const month = folded ? day.slice(0, 7) : homeShow.month || day.slice(0, 7), days = new Map();
+  for (const p of posts) { const d = dayOf(p); if (d >= first && p.status !== 'waiting') days.set(d, [...(days.get(d) ?? []), p]); }
+  homeDays = days;
+  const last = [addMonths(today.slice(0, 7), 1), ...[...days.keys()].map(d => d.slice(0, 7))].sort().at(-1), lastDay = addDays(`${addMonths(last, 1)}-01`, -1);
+  const start = addDays(`${month}-01`, -((new Date(`${month}-01T12:00Z`).getUTCDay() + 6) % 7)), weeks = Math.ceil((Date.parse(`${addMonths(month, 1)}-01`) - Date.parse(start)) / (7 * 86_400_000));
+  const week = by => { const d = addDays(day, 7 * by); return d < first ? first : d > lastDay ? lastDay : d; };
+  const arrow = (by, label, stop) => h('button', { type: 'button', 'data-month': by, 'aria-label': label, disabled: stop,
+    onclick: () => { if (!folded) return goMonth(addMonths(month, by), by); goDay(week(by), false); $('home').querySelector(`[data-month="${by}"]:not(:disabled)`)?.focus({ preventScroll: true }); } }, icon(by < 0 ? 'back' : 'next'));
+  let x = null;
+  const cell = d => {
+    const g = days.get(d) ?? [], fresh = g.filter(p => kindOf(p) === 'new').length, stack = stackOf(g);
+    return h('button', { type: 'button', class: [d.slice(0, 7) !== month && 'other', d === today && 'today', stack && 'has'].filter(Boolean).join(' '), disabled: d < first, 'data-day': d,
+      'aria-pressed': String(d === day), 'aria-label': `${dayOnly.format(Date.parse(`${d}T12:00Z`))}, ${g.length ? `${plural(g.length, 'post')}${fresh ? `, ${fresh} new` : ''}` : d < first ? 'past' : 'nothing planned'}`,
+      onclick: () => { goDay(d, false); openPop(d); } }, stack, h('span', { class: 'num' }, String(Number(d.slice(8)))));
+  };
+  const at = Math.floor((Date.parse(`${day}T12:00Z`) - Date.parse(`${start}T12:00Z`)) / (7 * 86_400_000)), cur = at >= 0 && at < weeks ? at : 0;
+  const rows = Array.from({ length: weeks }, (_, w) => h('div', { class: `wk${w === cur ? ' cur' : ''}`, inert: folded && w !== cur }, h('div', {}, Array.from({ length: 7 }, (_, i) => cell(addDays(start, w * 7 + i))))));
+  const wall = h('div', { class: `wall${folded ? ' folded' : ''}` }, h('div', { class: 'rings', 'aria-hidden': 'true' }, Array.from({ length: 12 }, () => h('i'))),
+    h('div', { class: 'sheet' }, h('div', { class: 'month' }, h('h2', { 'aria-live': 'polite' }, monthName.format(Date.parse(`${month}-01`)), h('span', {}, ` ${month.slice(0, 4)}`)),
+      (homeShow.day || month !== today.slice(0, 7)) && h('button', { type: 'button', class: 'now', onclick: () => goDay(today, false) }, 'Today'),
+      arrow(-1, folded ? 'Week before' : 'Month before', folded ? day <= first : month <= first.slice(0, 7)), arrow(1, folded ? 'Week after' : 'Month after', folded ? day >= lastDay : month >= last)),
+    h('div', { class: 'week', 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(t => h('span', {}, t))), h('div', { class: 'dates' }, rows),
+    h('button', { type: 'button', class: 'grab', 'aria-expanded': String(!folded), 'aria-label': folded ? 'Show the whole month' : 'Show one week', onclick: () => setFold(!folded) }, h('i'))));
+  wall.addEventListener('touchstart', e => { x = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  wall.addEventListener('touchend', e => { // A swipe turns the page too
+    if (!x) return;
+    const dx = e.changedTouches[0].clientX - x[0], dy = e.changedTouches[0].clientY - x[1], by = dx < 0 ? 1 : -1;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) wall.querySelector(`[data-month="${by}"]:not(:disabled)`)?.click();
+  }, { passive: true });
+  return wall;
+}
+
+/** The day you tapped opens into a card: its new videos one by one, the reposts as one line. */
+function closePop(now) {
+  if (!pop) return;
+  const el = pop; pop = null;
+  el.classList.add('out'); setTimeout(() => el.remove(), now === true || calm() ? 0 : 170);
+}
+function openPop(d) {
+  closePop(true);
+  const cell = $('home').querySelector(`[data-day="${d}"]`), g = homeDays.get(d) ?? [];
+  if (!cell || !g.length) return;
+  const fresh = cards(g.filter(p => kindOf(p) === 'new'), byName()), again = g.filter(p => kindOf(p) === 'repost');
+  const at = l => Math.min(...l.map(p => p.published_at ?? p.due_at)), where = l => Object.keys(PLATFORM).filter(n => l.some(p => p.platform === n)).map(n => PLATFORM[n]).join(', ');
+  const rows = [
+    ...fresh.slice(0, 3).map(({ key, all, g: l }) => h('a', { class: 'pop-row', href: `#video=${key}` }, face(l.some(p => p.thumb) ? l : all),
+      h('div', {}, h('h3', {}, nameOf(l[0]).name), h('p', {}, `${plural(l.length, 'post')} · ${where(l)}`)), h('time', { class: 'num' }, timeOnly.format(at(l))))),
+    fresh.length > 3 && h('button', { type: 'button', class: 'pop-row', onclick: () => { closePop(); $('day-list').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } },
+      h('span', { class: 'pic' }, icon('film')), h('div', {}, h('h3', {}, `${fresh.length - 3} more new ${fresh.length - 3 === 1 ? 'video' : 'videos'}`), h('p', {}, 'See the whole day')), icon('next')),
+    again.length > 0 && h('button', { type: 'button', class: 'pop-row', onclick: () => { closePop(); homeShow.kind = 'repost'; homeFresh = true; renderHome(); $('day-list').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } },
+      stackOf(again) || h('span', { class: 'pic' }, icon('film')), h('div', {}, h('h3', {}, plural(again.length, 'repost')), h('p', {}, `from ${plural(new Set(again.map(p => nameOf(p).name)).size, 'video')} · ${where(again)}`)), h('time', { class: 'num' }, timeOnly.format(at(again)))),
+  ].filter(Boolean).map((el, i) => { const li = h('li', {}, el); li.style.setProperty('--i', i); return li; });
+  const today = toInput(Date.now()).slice(0, 10);
+  const card = h('div', { class: 'pop-card', role: 'dialog', 'aria-label': `${dayName(d, today)}, ${plural(g.length, 'post')}`, tabindex: '-1' },
+    h('header', {}, h('b', {}, dayName(d, today)), h('span', { class: 'num' }, plural(g.length, 'post'))), h('ul', {}, rows));
+  const dot = h('span', { class: 'pop-day num', 'aria-hidden': 'true' }, String(Number(d.slice(8))));
+  pop = h('div', { class: 'pop' }, h('button', { class: 'shade', type: 'button', 'aria-label': 'Close', onclick: () => closePop() }), card, dot);
+  pop.onkeydown = e => { if (e.key === 'Escape') { closePop(); $('home').querySelector(`[data-day="${d}"]`)?.focus(); } };
+  document.body.append(pop);
+  const r = cell.getBoundingClientRect(), box = cell.closest('.sheet').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const left = Math.max(box.left + 4, 8), width = Math.min(box.width - 8, innerWidth - 16);
+  card.style.left = `${left}px`; card.style.width = `${width}px`;
+  const tall = card.offsetHeight, up = cy - 14 - tall > 56 || cy + 14 + tall > innerHeight - 20;
+  card.style.top = `${Math.max(up ? cy - 14 - tall : cy + 14, 8)}px`;
+  card.style.setProperty('--x', `${cx - left}px`); card.style.setProperty('--y', up ? '100%' : '0%');
+  dot.style.left = `${cx}px`; dot.style.top = `${cy}px`;
+  card.focus({ preventScroll: true });
+}
+addEventListener('resize', () => closePop(true));
 
 /** One video on one day: "YouTube 12:20", or "Instagram 3 of 12" when several versions go out. */
 function dayCard({ key, all, g }) {
   const next = g.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0], one = g.length === 1 && ver(g[0]);
+  const nos = [...new Set(g.map(verNo))].sort((a, b) => a - b), which = one || (nos.length > 1 && nos.length < 6 && nos.every(Boolean) ? `Versions ${nos.join(', ')}` : nos.length === 1 && nos[0] ? ver(g[0]) : plural(g.length, 'post'));
   return h('a', { class: 'card vid', href: `#video=${key}` }, face(g.some(p => p.thumb) ? g : all),
-    h('div', {}, h('h3', {}, nameOf(g[0]).name), h('p', { class: 'dim num' }, one || plural(g.length, 'post'), next && !one ? `, next ${timeOnly.format(next.due_at)}` : ''),
+    h('div', {}, h('h3', {}, nameOf(g[0]).name), h('p', { class: 'dim num' }, which, next && !one ? `, next ${timeOnly.format(next.due_at)}` : ''),
       h('div', { class: 'chips' }, Object.keys(PLATFORM).map(name => {
         const some = g.filter(p => p.platform === name);
+        if (some.length > 1 && some.length < 4 && some.every(p => p.status === 'posted')) return h('span', { class: 'chip good num' }, h('b', {}, PLATFORM[name]), ` live ${some.map(p => p.published_at).sort((a, b) => a - b).map(t => timeOnly.format(t)).join(', ')}`);
         if (some.length !== 1) return platformLine(g, name);
         const [p] = some, bad = FAILED.includes(p.status);
         return h('span', { class: `chip ${p.status === 'posted' ? 'good' : bad ? 'bad' : ''}` }, h('b', {}, PLATFORM[name]), ` ${bad ? 'failed' : p.status === 'publishing' ? 'posting' : `${p.status === 'posted' ? 'live ' : ''}${timeOnly.format(p.published_at ?? p.due_at)}`}`);
@@ -715,9 +841,9 @@ function renderHome() {
   const today = toInput(Date.now()).slice(0, 10), day = homeShow.day || today, isToday = day === today;
   const mine = state.posts.filter(p => (!platform || p.platform === platform) && !['cancelled', 'skipped'].includes(p.status)), shown = mine.filter(p => !kind || kindOf(p) === kind);
   const onDay = mine.filter(p => dayOf(p) === day), next = shown.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
-  const live = shown.filter(p => p.status === 'posted' && p.published_at > Date.now() - 86_400_000).length, waits = shown.filter(p => p.status === 'waiting').length;
+  const live = shown.filter(p => p.status === 'posted' && dayOf(p) === today).length, waits = shown.filter(p => p.status === 'waiting').length;
   const pick = (key, value, ...label) => h('button', { type: 'button', 'aria-pressed': String(homeShow[key] === value), onclick: () => {
-    homeShow[key] = value; renderHome();
+    homeShow[key] = value; homeFresh = true; renderHome();
     $('home').querySelector(`[data-filter=${key}] [aria-pressed=true]`)?.focus({ preventScroll: true });
   } }, label);
   const count = k => h('small', { class: 'num' }, String(onDay.filter(p => !k || kindOf(p) === k).length));
@@ -729,35 +855,45 @@ function renderHome() {
   for (const p of shown) { const d = dayOf(p); if (d > day && ON_WAY.includes(p.status)) later.set(d, [...(later.get(d) ?? []), p]); }
   const before = isToday ? shown.filter(p => p.status === 'posted' && dayOf(p) < today && dayOf(p) >= first) : [], list = split('day', onDay);
 
+  const ofDay = onDay.filter(p => !kind || kindOf(p) === kind), freshOnDay = ofDay.filter(p => kindOf(p) === 'new').length, againOnDay = ofDay.length - freshOnDay;
+  const called = dayName(day, today), where = ['Today', 'Tomorrow', 'Yesterday'].includes(called) ? called.toLowerCase() : `on ${called}`;
+
   const status = state.paused ? h('div', { class: 'hero bad' }, h('p', {}, 'Posting has stopped'), h('h2', {}, 'Nothing goes out until this is fixed'), h('small', {}, state.paused))
     : bad.length ? h('div', { class: 'hero bad' }, h('p', {}, 'Needs you'), h('h2', {}, bad.length === 1 ? '1 post didn\'t go out' : `${bad.length} posts didn't go out`), h('small', {}, 'See why below, and try again with one tap.'))
     : next ? h('p', { class: 'calm num' }, icon('check'), h('span', {}, `Next: ${nameOf(next).name}, ${ver(next).toLowerCase()} on ${PLATFORM[next.platform]}, `, h('b', { 'data-until': next.due_at }, until(next.due_at))))
     : waits ? h('p', { class: 'calm' }, icon('check'), 'Facebook gets the best version once Instagram is done')
-    : h('p', { class: 'calm' }, live > 0 && icon('check'), live ? `${plural(live, 'post')} live in the last 24 hours` : 'Nothing is scheduled');
+    : h('p', { class: 'calm' }, live > 0 && icon('check'), live ? `${plural(live, 'post')} live today` : 'Nothing is scheduled');
   $('home').replaceChildren(...[
     status, setupCard(),
     bad.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Didn\'t go out'), h('ul', { class: 'card fails' }, bad.map(p => h('li', {}, icon('alert'),
       h('div', {}, h('h3', {}, `${nameOf(p).name}, ${ver(p).toLowerCase()}`), h('p', { class: 'dim' }, `${PLATFORM[p.platform]}, ${when(p.due_at)}`), h('p', {}, p.error),
         h('div', { class: 'acts' }, h('button', { class: 'btn small primary', onclick: () => retry(p) }, 'Try again'),
           h('button', { class: 'btn small', onclick: () => { hidden.add(`${p.id} ${p.due_at}`); localStorage.setItem('dismissed', JSON.stringify([...hidden].slice(-200))); renderHome(); } }, 'Dismiss'))))))),
-    h('div', { class: 'day' },
-      h('button', { class: 'btn', type: 'button', 'aria-label': 'Day before', disabled: day <= first, onclick: () => goDay(addDays(day, -1)) }, icon('back')),
-      h('label', {}, h('b', {}, dayName(day, today)), h('span', { class: 'dim num' }, isToday || dayName(day, today) !== dayOnly.format(Date.parse(`${day}T12:00Z`)) ? dayOnly.format(Date.parse(`${day}T12:00Z`)) : plural(onDay.length, 'post')),
-        h('input', { type: 'date', id: 'home-day', 'aria-label': 'Go to a day', value: day, min: first, onclick: e => { try { e.target.showPicker(); } catch { /* The browser opens it by itself */ } }, onchange: e => goDay(e.target.value || today) })),
-      h('button', { class: 'btn', type: 'button', 'aria-label': 'Day after', onclick: () => goDay(addDays(day, 1)) }, icon('next')),
-      !isToday && h('button', { class: 'btn', type: 'button', onclick: () => goDay(today) }, 'Today')),
+    h('div', { class: 'planner' }, h('div', { class: 'left' },
+    h('div', { class: 'total' }, h('b', { class: 'num' }, String(ofDay.length)), h('p', { class: 'dim num' }, [`${ofDay.length === 1 ? 'post' : 'posts'} ${where}`, ofDay.length > 0 && !kind && [freshOnDay > 0 && `${freshOnDay} new`, againOnDay > 0 && plural(againOnDay, 'repost')].filter(Boolean).join(', ')].filter(Boolean).join(' · '))),
+    calendar(shown, { day, today, first }),
     h('div', { class: 'filters' },
       h('div', { class: 'seg', 'data-filter': 'platform', role: 'group', 'aria-label': 'Platform' }, pick('platform', '', 'All'), Object.keys(PLATFORM).map(p => pick('platform', p, PLATFORM[p]))),
-      h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k))))),
-    h('section', { 'aria-label': dayName(day, today) }, list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
-    later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).map(([d, posts]) => {
+      h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k)))))),
+    h('div', { class: 'right' },
+    h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub' }, dayName(day, today)), list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
+    later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).slice(0, 3).map(([d, posts]) => {
       const re = posts.filter(p => kindOf(p) === 'repost').length, fresh = posts.length - re;
       return h('li', {}, h('button', { type: 'button', onclick: () => goDay(d) }, h('b', {}, dayName(d, today)), h('span', { class: 'dim num' }, [fresh > 0 && `${fresh} new`, re > 0 && plural(re, 'repost')].filter(Boolean).join(', ')), icon('next')));
     }))),
     waits > 0 && next && (!platform || platform === 'facebook') && h('p', { class: 'dim' }, `${plural(waits, 'video')} will also go on Facebook, once the best version is known.`),
     before.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Last 3 days'), split('before', before)),
-    state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'),
+    state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'))),
   ].flat().filter(Boolean));
+  if (homeFresh) $('day-list').querySelectorAll(':scope > *').forEach((el, i) => el.style.setProperty('--i', i));
+  homeFresh = false;
+  // The big number counts to its new value
+  const b = $('home').querySelector('.total b'), to = ofDay.length, was = shownTotal;
+  shownTotal = to;
+  if (was !== null && was !== to && !calm()) {
+    const t0 = performance.now(), run = t => { if (!b.isConnected) return; const k = Math.min((t - t0) / 450, 1); b.textContent = String(Math.round(was + (to - was) * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(run); };
+    b.textContent = String(was); requestAnimationFrame(run);
+  }
 }
 const retry = p => ask({
   text: `${p.file_name} on ${PLATFORM[p.platform]}`, ok: 'Try again then', time: toInput(Date.now() + 20 * 60_000),
@@ -893,6 +1029,93 @@ function renderIdeas() {
     h('p', { class: 'dim' }, 'Then in Instagram, TikTok or YouTube: Share, More, Diez Studio. Keep the link to yourself: anyone who has it can add ideas.')));
 }
 
+// ---- Analytics: what went out, and how it did ----
+let stat = null, statAt = 0, statDays = 7, statErr = '';
+const SERIES = ['instagram', 'facebook', 'youtube'];
+const big = n => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n));
+const swatch = name => { const k = h('i', { class: 'key' }); k.style.background = `var(--s-${name})`; return k; };
+const meter = k => { const i = h('i'); i.style.width = `${Math.max(Math.min(k, 1), .015) * 100}%`; return h('span', { class: 'meter' }, i); };
+async function loadStats() {
+  if (stat && Date.now() - statAt < 5 * 60_000) return renderStats();
+  renderStats();
+  try { stat = await api('stats?days=30'); statAt = Date.now(); statErr = ''; }
+  catch (err) { statErr = err.resting ? 'The numbers are back at 01:00, when the database starts its new day.' : err.message; }
+  renderStats();
+}
+/** Columns from one baseline. cols: [{ title, tick, parts: [[series, value]] }]. A tap or the pointer shows the numbers. */
+function plot(cols, unit, label) {
+  const max = Math.max(1, ...cols.map(c => c.parts.reduce((n, p) => n + p[1], 0)));
+  const box = h('div', { class: 'plot' }, h('span', { class: 'peak num' }, `${big(max)} ${unit}`));
+  let tip = null;
+  const hide = () => { tip?.remove(); tip = null; box.querySelector('.on')?.classList.remove('on'); };
+  const show = (c, el) => {
+    hide(); el.classList.add('on');
+    tip = h('div', { class: 'tip', role: 'status' }, h('h4', {}, c.title), c.parts.map(([name, v]) => h('span', {}, h('i', {}, swatch(name), label(name)), h('b', { class: 'num' }, big(v)))));
+    box.append(tip);
+    tip.style.left = `${Math.min(Math.max(el.offsetLeft + el.offsetWidth / 2 - tip.offsetWidth / 2, 0), box.clientWidth - tip.offsetWidth)}px`;
+  };
+  for (const c of cols) {
+    const col = h('button', { type: 'button', class: 'pcol', 'aria-label': `${c.title}: ${c.parts.map(([n, v]) => `${label(n)} ${v}`).join(', ')}`,
+      onpointerenter: e => { if (e.pointerType === 'mouse') show(c, col); }, onpointerleave: e => { if (e.pointerType === 'mouse') hide(); }, onfocus: () => show(c, col), onblur: hide, onclick: () => show(c, col) },
+      c.parts.filter(([, v]) => v > 0).map(([name, v]) => { const i = h('i'); i.style.height = `calc(${v / max * 100}% - 2px)`; i.style.background = `var(--s-${name})`; return i; }));
+    box.append(col);
+  }
+  return [box, h('div', { class: 'axis num', 'aria-hidden': 'true' }, cols.map(c => h('span', {}, c.tick)))];
+}
+function renderStats() {
+  const root = $('stats');
+  if (!stat) return root.replaceChildren(h('div', { class: 'card calmcard' }, icon('chart'), h('h2', {}, statErr ? 'No numbers right now' : 'Getting the numbers'), statErr && h('p', { class: 'dim' }, statErr)));
+  const today = toInput(Date.now()).slice(0, 10), from = addDays(today, -(statDays - 1)), dayP = p => toInput(p.published_at).slice(0, 10);
+  const cur = stat.posts.filter(p => dayP(p) >= from), of = name => cur.filter(p => p.platform === name), ig = of('instagram'), yt = of('youtube');
+  const sum = (l, k) => l.reduce((n, p) => n + (p[k] ?? 0), 0), avg = l => l.length ? sum(l, 'likes') / l.length : 0;
+  const scored = ig.filter(p => p.likes != null), ytSeen = yt.filter(p => p.views != null), failed = stat.failed.reduce((n, f) => n + f.n, 0);
+  const tile = (label, value, note) => h('div', { class: 'card stat' }, h('p', {}, label), h('b', { class: 'num' }, value), h('small', {}, note));
+  const range = h('div', { class: 'seg', role: 'group', 'aria-label': 'Days' }, [7, 14, 30].map(n => h('button', { type: 'button', 'aria-pressed': String(statDays === n), onclick: () => { statDays = n; renderStats(); $('stats').querySelector('.seg [aria-pressed=true]')?.focus({ preventScroll: true }); } }, `${n} days`)));
+
+  // Posts a day
+  const every = Math.ceil(statDays / 7), byDay = new Map();
+  for (const p of cur) { const d = dayP(p), c = byDay.get(d) ?? {}; c[p.platform] = (c[p.platform] ?? 0) + 1; byDay.set(d, c); }
+  const perDay = Array.from({ length: statDays }, (_, i) => { const d = addDays(from, i); return { day: d, title: dayName(d, today), tick: (statDays - 1 - i) % every === 0 ? String(Number(d.slice(8))) : '', parts: SERIES.map(n => [n, byDay.get(d)?.[n] ?? 0]) }; });
+
+  // Best videos
+  const vids = new Map();
+  for (const p of scored) { const n = nameOf(p).name, v = vids.get(n) ?? { name: n, value: 0, n: 0, best: p }; v.value += p.likes; v.n++; if (p.likes > v.best.likes) v.best = p; vids.set(n, v); }
+  const top = [...vids.values()].filter(v => v.value > 0).sort((a, b) => b.value - a.value).slice(0, 5), topYt = [...ytSeen].sort((a, b) => b.views - a.views).slice(0, 5);
+  const rank = (rows) => h('ul', { class: 'rank' }, rows.map(t => h('li', {}, t.thumb ? picture(thumbUrl(t.thumb)) : h('span', { class: 'pic' }, icon('film')), h('h4', {}, t.name), h('b', { class: 'num' }, big(t.value)),
+    h('p', {}, meter(t.value / rows[0].value), h('span', {}, t.note), t.link && h('a', { href: t.link, target: '_blank', rel: 'noopener' }, 'Open')))));
+
+  // What works, and when
+  const kinds = [['New', scored.filter(p => kindOf(p) === 'new')], ['Reposts', scored.filter(p => kindOf(p) === 'repost')], ['Trial reels', scored.filter(p => p.trial)], ['Normal reels', scored.filter(p => !p.trial)]].filter(([, l]) => l.length > 0);
+  const kindMax = Math.max(1, ...kinds.map(([, l]) => avg(l))), hours = new Map();
+  for (const p of scored) { const hr = toInput(p.published_at).slice(11, 13); hours.set(hr, [...(hours.get(hr) ?? []), p]); }
+  const byHour = [...hours].filter(([, l]) => l.length >= 2).sort(([a], [b]) => a < b ? -1 : 1).map(([hr, l]) => ({ title: `${hr}:00 to ${hr}:59 · ${plural(l.length, 'post')}`, tick: hr, parts: [['instagram', Math.round(avg(l))]] }));
+  const bestHour = [...byHour].sort((a, b) => b.parts[0][1] - a.parts[0][1])[0];
+
+  root.replaceChildren(...[
+    h('div', { class: 'stats-top' }, h('h2', {}, 'Analytics'), range),
+    h('div', { class: 'tiles2' },
+      tile('Posts live', String(cur.length), SERIES.map(n => `${of(n).length} ${PLATFORM[n]}`).join(' · ')),
+      tile('Instagram likes', scored.length ? big(sum(scored, 'likes')) : '–', scored.length ? `with comments, ${big(avg(scored))} a post` : 'No numbers yet'),
+      tile('YouTube views', ytSeen.length ? big(sum(ytSeen, 'views')) : '–', ytSeen.length ? `on ${plural(ytSeen.length, 'Short')}` : 'Counted from the next posts on'),
+      tile('Didn\'t go out', String(failed), 'in the last 30 days')),
+    h('div', { class: 'card panel' }, h('h3', {}, 'Posts a day'), h('div', { class: 'legend' }, SERIES.map(n => h('span', {}, swatch(n), PLATFORM[n]))),
+      cur.length ? plot(perDay, 'posts', n => PLATFORM[n]) : h('p', { class: 'dim' }, 'Nothing went out in these days.'),
+      cur.length > 0 && h('details', {}, h('summary', {}, 'See it as a table'), h('table', { class: 'table num' }, h('thead', {}, h('tr', {}, h('th', {}, 'Day'), SERIES.map(n => h('th', {}, PLATFORM[n])))),
+        h('tbody', {}, [...perDay].reverse().map(c => h('tr', {}, h('td', {}, c.title), c.parts.map(([, v]) => h('td', {}, String(v))))))))),
+    top.length > 0 && h('div', { class: 'card panel' }, h('h3', {}, 'Best videos on Instagram'), h('p', { class: 'dim' }, 'Likes and comments, all versions together'),
+      rank(top.map(v => ({ name: v.name, value: v.value, thumb: v.best.thumb, link: v.best.permalink, note: `${plural(v.n, 'version')}, best is ${verNo(v.best) ?? '?'}` })))),
+    topYt.length > 0 && h('div', { class: 'card panel' }, h('h3', {}, 'Best Shorts on YouTube'), h('p', { class: 'dim' }, 'Views'),
+      rank(topYt.map(p => ({ name: `${nameOf(p).name} ${verNo(p) ?? ''}`, value: p.views, thumb: p.thumb, link: p.permalink, note: dayName(dayP(p), today) })))),
+    kinds.length > 0 && h('div', { class: 'card panel' }, h('h3', {}, 'What works on Instagram'), h('p', { class: 'dim' }, 'Likes and comments a post'),
+      h('ul', { class: 'pair' }, kinds.map(([name, l]) => h('li', {}, h('span', {}, name), meter(avg(l) / kindMax), h('b', { class: 'num' }, big(avg(l))))))),
+    byHour.length > 2 && h('div', { class: 'card panel' }, h('h3', {}, `Posts around ${bestHour.tick}:00 get the most likes`), h('p', { class: 'dim' }, 'Likes and comments a post on Instagram, by the hour it went out'),
+      plot(byHour, 'a post', () => 'A post')),
+    h('div', { class: 'card panel' }, h('h3', {}, 'Used in the last 24 hours'), h('ul', { class: 'pair' }, SERIES.map(n => h('li', {}, h('span', {}, PLATFORM[n]), meter(state.usage[n][0] / state.usage[n][1]), h('b', { class: 'num' }, state.usage[n].join(' / ')))))),
+    h('div', { class: 'notes' }, !stat.igViews && h('p', {}, 'Instagram views can\'t be read yet: the Meta key needs the insights permission. Until then this counts likes and comments.'),
+      h('p', {}, 'Instagram numbers update for about two days after a post, YouTube for a week. All times are Spanish time.')),
+  ].filter(Boolean));
+}
+
 // ---- Updates: the same notices the phone gets ----
 const lastSeen = () => Number(localStorage.getItem('seen') ?? 0);
 function seenNews() {
@@ -981,12 +1204,18 @@ async function loadRoot() {
   await open();
 }
 async function start() {
-  try { await refresh(); } catch (err) { if (!$('login').hidden) return; $('banners').replaceChildren(h('div', { class: 'banner stop' }, err.message)); }
+  try { await refresh(); } catch (err) {
+    if (!$('login').hidden) return;
+    $('home').replaceChildren(h('div', { class: 'card calmcard' }, icon(err.resting ? 'calendar' : 'alert'), h('h2', {}, err.resting ? 'Back at 01:00' : 'Can\'t reach the server'),
+      h('p', { class: 'dim' }, err.resting ? 'The database has used up today\'s free allowance. Nothing is lost: the queue is safe, and posts already set up on Facebook still go out.' : err.message),
+      h('button', { class: 'btn', onclick: () => location.reload() }, 'Try again')));
+  }
   $('login').hidden = true;
   $('app').hidden = false;
   route();
   clearInterval(timer);
-  timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 20_000);
+  let beat = 0; // The clock ticks every 20 seconds; the server is asked once a minute, which keeps the free database well within its day
+  timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 3 === 0) refresh().catch(() => {}); }, 20_000);
   if (inApp) document.body.classList.add('app');
   await Promise.all([loadRoot(), checkConns(), startPhone()]);
 }

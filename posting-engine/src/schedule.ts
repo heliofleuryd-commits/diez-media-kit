@@ -436,6 +436,20 @@ export async function youtubeCovers(run: Run, input: CoversInput) {
 }
 
 // ---- Everything the page shows ----
+/** What went out in the last days, with its numbers: for Analytics. Asked for when that tab opens, not every minute. */
+export async function stats(run: Run, days: number) {
+  const dry = isDry(run.env) ? 1 : 0, since = run.now - Math.min(Math.max(Math.round(days) || 30, 1), 90) * DAY;
+  const [posts, failed, views] = [
+    await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.published_at, p.permalink, p.views, p.likes,
+        CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb
+      FROM posts p JOIN assets t ON t.id = p.thumb_asset_id
+      WHERE p.status = 'posted' AND p.published_at > ?2 AND p.dry_run = ?1 ORDER BY p.published_at LIMIT 4000`, dry, since),
+    await run.all<{ platform: string; n: number }>("SELECT platform, COUNT(*) AS n FROM posts WHERE status IN ('failed', 'blocked') AND due_at > ?2 AND dry_run = ?1 GROUP BY platform", dry, since),
+    await getSetting(run, 'views'),
+  ];
+  return { now: run.now, since, posts, failed, igViews: Boolean(views) };
+}
+
 export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [

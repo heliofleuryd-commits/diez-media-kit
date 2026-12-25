@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Diez Studio">
-  <meta name="theme-color" content="#f5f4fb">
+  <meta name="theme-color" content="#f4f4f6">
   <link rel="manifest" href="/upload/app.webmanifest">
   <link rel="apple-touch-icon" href="/upload/icon-180.png">
   <link rel="icon" href="/upload/icon-192.png">
@@ -32,6 +32,7 @@
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zm4 10.500a2.200 2.200 0 0 0 4 0"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5m0 3.500v.01M12 3l9.500 17h-19z"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20v-8m7 8V4m7 16v-5"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4l4-4 4 4M7 11H5v10h14V11h-2"/></symbol>
   </svg>
 
@@ -50,7 +51,7 @@
       <a class="btn icon" id="to-admin" href="/admin" aria-label="Back to diez.gg admin" title="Back to diez.gg admin"><svg><use href="#i-back"/></svg></a>
       <h1>Posting Studio</h1>
       <button class="conns" id="conns" aria-haspopup="dialog" title="See connections"></button>
-      <button class="btn" id="tab-queue" aria-label="Calendar" title="Calendar"><svg><use href="#i-calendar"/></svg><span>Calendar</span><b class="count num" id="queue-count" hidden></b></button>
+      <button class="btn" id="tab-log" aria-label="Updates" title="Updates" aria-pressed="false"><svg><use href="#i-bell"/></svg><span>Updates</span><b class="count num" id="news-count" hidden></b></button>
       <button class="btn" id="refresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
     </header>
     <div id="banners" role="status"></div>
@@ -59,8 +60,8 @@
       <button role="tab" id="tab-home" aria-controls="home" aria-selected="false" tabindex="-1"><svg><use href="#i-home"/></svg><span>Home</span></button>
       <button role="tab" id="tab-reels" aria-controls="reels" aria-selected="true"><svg><use href="#i-plus"/></svg><span>Reels</span></button>
       <button role="tab" id="tab-ideas" aria-controls="ideas" aria-selected="false" tabindex="-1"><svg><use href="#i-bulb"/></svg><span>Ideas</span></button>
-      <button role="tab" id="tab-log" aria-controls="log-panel" aria-selected="false" tabindex="-1"><svg><use href="#i-bell"/></svg><span>Updates</span> <span class="count num" id="news-count" hidden></span></button>
-      <p id="usage" class="num"></p>
+      <button role="tab" id="tab-stats" aria-controls="stats" aria-selected="false" tabindex="-1"><svg><use href="#i-chart"/></svg><span>Analytics</span></button>
+      <i class="pill" aria-hidden="true"></i>
     </nav>
 
     <section class="page plain" id="home" role="tabpanel" aria-labelledby="tab-home" hidden></section>
@@ -74,6 +75,7 @@
       <div id="idea-filter" class="idea-filter" role="group" aria-label="Show"></div>
       <ul id="idea-list" class="card vers"></ul>
     </section>
+    <section class="page plain" id="stats" role="tabpanel" aria-labelledby="tab-stats" hidden></section>
     <section class="page plain" id="video" aria-label="Video" hidden></section>
 
     <main id="reels" role="tabpanel" aria-labelledby="tab-reels">
@@ -126,7 +128,7 @@
     </main>
 
     <section class="card page" id="queue-panel" role="tabpanel" aria-labelledby="tab-queue" hidden><div id="queue"></div></section>
-    <section class="page plain" id="log-panel" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <section class="page plain" id="log-panel" aria-label="Updates" hidden>
       <div id="phone"></div>
       <ul class="card news" id="news"></ul>
       <details class="card tech"><summary>Technical log</summary><ol id="log"></ol></details>

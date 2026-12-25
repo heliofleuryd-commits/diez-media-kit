@@ -22,7 +22,8 @@ const work = (which: string) => `
   WHERE ${which} AND p.dry_run = ?1 AND (p.next_check_at IS NULL OR p.next_check_at <= ?2)
     AND (p.status = 'publishing' OR (p.status IN ('scheduled', 'preparing', 'ready') AND p.due_at <= ?3))
   ORDER BY p.status = 'publishing' DESC, p.due_at LIMIT 25`;
-const WORK = work("p.platform <> 'youtube'"), YOUTUBE_WORK = work("p.platform = 'youtube'");
+// The + makes it look posts up by due time, not go through every YouTube post
+const WORK = work("p.platform <> 'youtube'"), YOUTUBE_WORK = work("+p.platform = 'youtube'");
 
 /** The queue is stopped until Diez presses Resume. Thrown to leave the lane. */
 class Paused extends Error {}
@@ -35,7 +36,7 @@ export async function publishLane(run: Run) {
 
   // No Instagram post left that could still succeed -> nothing to repeat on Facebook or YouTube
   await run.exec(`UPDATE posts SET status = 'skipped', note = 'No Instagram post of this video went out'
-    WHERE status = 'waiting' AND NOT EXISTS (SELECT 1 FROM posts i WHERE i.batch_id = posts.batch_id AND i.platform = 'instagram'
+    WHERE status = 'waiting' AND NOT EXISTS (SELECT 1 FROM posts i WHERE i.batch_id = posts.batch_id AND +i.platform = 'instagram'
       AND i.status NOT IN ('failed', 'blocked', 'cancelled'))`);
   if (now < Number(await getSetting(run, 'rate_until') ?? 0)) return; // Meta asked for fewer requests
   await pickWinner(run);

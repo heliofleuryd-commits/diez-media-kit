@@ -1,6 +1,7 @@
 // How the posted reels are doing, and which version goes to Facebook and YouTube: the one with the most views, an hour after the last one went out.
 import { DAY, FB_DELAY, HOUR, getSetting, isDry, putSetting, type Run } from './env.ts';
 import { graphGet, MetaError, userToken } from './meta.ts';
+import { videoStats } from './platforms/youtube.ts';
 
 interface Media { id: string; like_count?: number; comments_count?: number; insights?: { data?: { name: string; values?: { value?: number }[] }[] } }
 
@@ -14,23 +15,27 @@ export async function readStats(run: Run): Promise<{ views: boolean }> {
     views = false;
     media = (await list('id,like_count,comments_count')).data;
   }
-  const rows = media.map(m => ({
-    id: m.id, likes: (m.like_count ?? 0) + (m.comments_count ?? 0), views: m.insights?.data?.find(d => d.name === 'views')?.values?.[0]?.value ?? null,
+  // Our newest reels first, then saved by their own id: a join on media_id would read every Instagram post 60 times
+  const ours = new Map((await run.all<{ id: string; media_id: string }>(
+    "SELECT id, media_id FROM posts WHERE platform = 'instagram' AND published_at > 0 ORDER BY published_at DESC LIMIT 100")).map(p => [p.media_id, p.id]));
+  const rows = media.filter(m => ours.has(m.id)).map(m => ({
+    id: ours.get(m.id), likes: (m.like_count ?? 0) + (m.comments_count ?? 0), views: m.insights?.data?.find(d => d.name === 'views')?.values?.[0]?.value ?? null,
   }));
   await run.batch([
     run.stmt(`UPDATE posts SET likes = j.value ->> 'likes', views = COALESCE(j.value ->> 'views', views)
-      FROM json_each(?) j WHERE posts.platform = 'instagram' AND posts.media_id = j.value ->> 'id'`, JSON.stringify(rows)),
+      FROM json_each(?) j WHERE posts.id = j.value ->> 'id'`, JSON.stringify(rows)),
     putSetting(run, 'views', views ? '1' : ''),
   ]);
   return { views };
 }
 
 const OPEN = "('scheduled', 'preparing', 'ready', 'publishing')";
+// The + makes it look inside the batch, not go through every Instagram post. It runs every minute.
 const DUE = `
   SELECT f.batch_id, b.video_name, MAX(i.published_at) AS last, MAX(f.platform = 'facebook') AS fb, MAX(f.platform = 'youtube') AS yt
   FROM posts f JOIN batches b ON b.id = f.batch_id JOIN posts i ON i.batch_id = f.batch_id AND i.platform = 'instagram' AND i.status = 'posted'
   WHERE f.platform <> 'instagram' AND f.status = 'waiting' AND f.dry_run = ?1
-    AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.batch_id = f.batch_id AND o.platform = 'instagram' AND o.status IN ${OPEN})
+    AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.batch_id = f.batch_id AND +o.platform = 'instagram' AND o.status IN ${OPEN})
   GROUP BY f.batch_id HAVING last <= ?2 ORDER BY last LIMIT 1`;
 // Only versions the platform takes, with a cover of their own. Whatever Facebook takes, YouTube takes too (see rules.ts).
 const FITS = {
@@ -71,6 +76,17 @@ export async function pickWinner(run: Run) {
 /** Every 10 minutes while something was posted in the last 3 days. */
 export async function trackViews(run: Run) {
   if (isDry(run.env) || Math.floor(run.now / 60_000) % 10 || await getSetting(run, 'paused')) return;
-  if (!await run.first("SELECT 1 FROM posts WHERE platform = 'instagram' AND dry_run = 0 AND published_at > ?", run.now - 3 * DAY)) return;
-  try { await readStats(run); } catch (e) { console.error('views:', (e as Error).message); }
+  if (await run.first("SELECT 1 FROM posts WHERE platform = 'instagram' AND dry_run = 0 AND published_at > ?", run.now - 3 * DAY)) {
+    try { await readStats(run); } catch (e) { console.error('views:', (e as Error).message); }
+  }
+  if (Math.floor(run.now / 60_000) % 30 === 0) try { await readYoutube(run); } catch (e) { console.error('youtube views:', (e as Error).message); }
+}
+
+/** Every half hour: the numbers of our newest 50 Shorts, for Analytics. One request. */
+async function readYoutube(run: Run) {
+  const ours = await run.all<{ id: string; media_id: string }>(
+    "SELECT id, media_id FROM posts WHERE platform = 'youtube' AND published_at > ? AND media_id IS NOT NULL ORDER BY published_at DESC LIMIT 50", run.now - 7 * DAY);
+  if (!ours.length) return;
+  const ids = new Map(ours.map(p => [p.media_id, p.id])), rows = (await videoStats(run, [...ids.keys()])).map(v => ({ ...v, id: ids.get(v.id) }));
+  if (rows.length) await run.exec("UPDATE posts SET likes = j.value ->> 'likes', views = j.value ->> 'views' FROM json_each(?) j WHERE posts.id = j.value ->> 'id'", JSON.stringify(rows));
 }

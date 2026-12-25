@@ -8,7 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
-import { cancelBatch, cancelPost, captionView, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput } from './schedule.ts';
+import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -79,6 +79,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST idea-change': await changeIdea(run, await req.json()); return json({ ok: true });
     case 'POST idea-delete': await deleteIdea(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
     case 'GET state': return json(await state(run));
+    case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
     case 'GET root': return json({ path: await rootPath(run) });
     case 'GET folder': {
       const id = url.searchParams.get('id') ?? '';
@@ -145,6 +146,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (e instanceof DriveError || e instanceof MetaError) return json({ error: e.message }, 502);
       if (e instanceof SyntaxError) return json({ error: 'Bad request' }, 400);
       console.error('api', path, (e as Error).message);
+      // The free database allows a number of reads a day, counted until midnight UTC
+      if (/D1/.test((e as Error).message) && /limit|exceeded/i.test((e as Error).message)) return json({ error: 'The database has used up today\'s free allowance. Posting Studio is back at 01:00 Spanish time.', resting: true }, 503);
       return json({ error: 'Something broke on the server. Try again.' }, 500);
     }
   }

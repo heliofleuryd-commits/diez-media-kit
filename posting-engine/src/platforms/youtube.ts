@@ -140,6 +140,13 @@ interface Video {
   status?: { uploadStatus?: string; privacyStatus?: string; failureReason?: string; rejectionReason?: string };
   processingDetails?: { processingStatus?: string };
 }
+/** Views, and likes plus comments, of up to 50 of our videos in one request. */
+export async function videoStats(run: Run, ids: string[]) {
+  const { items } = await call<{ items?: { id: string; statistics?: { viewCount?: string; likeCount?: string; commentCount?: string } }[] }>(
+    run, await token(run), `/youtube/v3/videos?part=statistics&id=${ids.map(encodeURIComponent).join(',')}`);
+  return (items ?? []).filter(v => v.statistics).map(v => ({ id: v.id, views: Number(v.statistics!.viewCount ?? 0), likes: Number(v.statistics!.likeCount ?? 0) + Number(v.statistics!.commentCount ?? 0) }));
+}
+
 export const youtube: Platform = {
   label: 'YouTube',
   maxAgeMs: 365 * DAY, // A private video stays
