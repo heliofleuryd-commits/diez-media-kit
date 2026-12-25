@@ -129,6 +129,8 @@ For every row of the shot list give one status:
 - **LONGER TAKE:** we have it, but only as the 2 to 5 second cuts a Short uses. Check the raw replay for the unbroken stretch.
 - **RECORD:** we don't have it.
 
+Look first in the old edit folder of each Short, `D:\OBS NEW\_claude\projects\<video>\`: `raw_lines.txt` and `log.txt` hold the words of the Short, and `sheets\` holds a contact sheet of every replay with one frame every 4 seconds. Reading those costs the PC nothing and shows which scenes exist. For exact numbers (stats panels, prices), copy the one replay that holds them to the cloud machine and pull single frames with ffmpeg; replays up to about 400 MB can be copied.
+
 Raw replays are on Helio's PC. They were recorded wide (the edit notes treat them as 2560 wide), so they fill a 16:9 frame, but the finished Shorts are vertical crops and cannot be reused as they are. Opening the replays means contact sheets with the `gta6-edit` tools on the PC: do it when the PC is free, and until then mark the status as "not checked" and not as HAVE.
 
 Scenes the winning videos keep showing that Shorts footage usually lacks. Check each one for every video:
@@ -154,7 +156,7 @@ One Claude Doc per video, titled with the working title:
 4. The recording list, as tick boxes.
 5. The script to read.
 
-The first one made this way is "Long video 1: I Robbed the BIGGEST Places in GTA 6 Undetected" (https://claude.ai/artifact/9ZCyXKk54xbYoNH7pYwZ61). Use it as the model for layout.
+Models for layout: "Long video 1: I Built the BATMOBILE in GTA 6" (https://claude.ai/artifact/VakgNSUdn4gaKNJyj4YXqt), which has the footage checked against the replays, and the robbery run (https://claude.ai/artifact/9ZCyXKk54xbYoNH7pYwZ61).
 
 Tell Helio in a few lines: the format chosen and why, how long the video will run, how much of the footage exists, and how many scenes are left to record. Save the idea's status in the memory note `youtube-long-form-ideas.md`.
 
