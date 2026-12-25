@@ -120,11 +120,11 @@ For the first videos aim for the short end. A 10 minute video that people finish
 
 **Titles and thumbnail.** Give 5 titles in the shapes that won ("I Robbed the BIGGEST ... Undetected", "You're ... WRONG in GTA 6 (Do This Instead)", "DON'T ... Until You Do THIS", "These ... Make You RICH", "I Turned ... Into ..."), each under 60 characters where possible, with one word in capitals. Give 2 or 3 thumbnail ideas of at most 4 words each.
 
-**Format of the script.** A table per section with two columns: SAY (the words, exactly as read) and SHOW (the footage, with its status from step 7). Put a clean copy of the SAY text alone at the end, so Helio can read it straight through while recording.
+**Format of the script.** Plain text to read straight through, with a heading per part and nothing else in the way. Mark unconfirmed facts `[CHECK]` in bold and put places for a live reaction in italics. The footage goes in a separate shot list (step 7), one row per shot: part, the first words of the line it sits under, what to show, where the footage is.
 
 ## Step 7. Footage map and recording list
 
-For every SHOW cell give one status:
+For every row of the shot list give one status:
 - **HAVE:** the clip exists. Name the Short it came from and the replay file when known (the `.prproj` clip lists and build reports name them).
 - **LONGER TAKE:** we have it, but only as the 2 to 5 second cuts a Short uses. Check the raw replay for the unbroken stretch.
 - **RECORD:** we don't have it.
@@ -150,9 +150,11 @@ Write the recording list as a to-do for one session: grouped by place in the gam
 One Claude Doc per video, titled with the working title:
 1. Titles and thumbnail words.
 2. What it is based on: the references with views, channel size and length, and the three or four things taken from them.
-3. The script as SAY and SHOW tables.
-4. The recording list.
-5. The script as plain text for reading.
+3. The shot list.
+4. The recording list, as tick boxes.
+5. The script to read.
+
+The first one made this way is "Long video 1: I Robbed the BIGGEST Places in GTA 6 Undetected" (https://claude.ai/artifact/9ZCyXKk54xbYoNH7pYwZ61). Use it as the model for layout.
 
 Tell Helio in a few lines: the format chosen and why, how long the video will run, how much of the footage exists, and how many scenes are left to record. Save the idea's status in the memory note `youtube-long-form-ideas.md`.
 
