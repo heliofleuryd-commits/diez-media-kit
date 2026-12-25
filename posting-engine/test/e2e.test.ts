@@ -515,6 +515,30 @@ describe('posting engine', () => {
     assert.equal(f.media.length, before, 'nothing on Instagram');
   });
 
+  test('YouTube covers afterwards: on a live Short now, on a planned one when it goes public', async () => {
+    const v = video('YTCOVER', 3, {}, { thumb: false, caption: false }), at = slot(), covers = f.folder('covers', 'root');
+    const jpg = (i: number) => new Uint8Array([255, 216, 255, i]);
+    for (const i of [1, 2]) f.add(covers, `${v.files[i - 1].name.replace(/\.mp4$/, '')}.jpg`, jpg(i), 'image/jpeg');
+    const items = v.files.map((x, i) => ({ fileId: x.id, at: toSpain(at + i * 60 * MIN), caption: `Cover ${i}` }));
+    assert.equal((await w.call('youtube-schedule', { folderId: v.id, name: 'YTCOVER', items })).status, 200);
+    await run(at - 30 * MIN, at + 10 * MIN);
+    const on = (n: string) => [...f.yt.values()].find(x => x.snippet.title === n)!, now = await posts(v);
+    const id = (i: number) => now.find((x: any) => x.file_name === v.files[i].name).id;
+    assert.equal(on('Cover 0').cover, null);
+    const go = async (list: object[]) => (await w.call('youtube-covers', { folderId: covers, items: list })).data.results;
+    f.ytCoverFails = true;
+    assert.match((await go([{ id: id(0) }]))[0].error, /Not allowed/);
+    f.ytCoverFails = false;
+    const r = await go([{ id: id(0) }, { id: id(1), caption: 'Cover new' }, { id: id(2) }, { id: 'nope' }, { id: id(0), caption: 'Too late' }]);
+    assert.deepEqual(r.map((x: any) => Boolean(x.error)), [false, false, true, true, true]);
+    assert.match(r[2].error, /No cover/);
+    assert.equal(on('Cover 0').cover, md5(jpg(1)), 'the live one has it at once');
+    await run(at + 11 * MIN, at + 130 * MIN);
+    assert.equal(await statuses(v), 'y:posted y:posted y:posted');
+    assert.equal(on('Cover new').cover, md5(jpg(2)));
+    assert.equal(on('Cover 2').cover, null);
+  });
+
   test('the phone: one message when a batch is out, and what goes wrong', async () => {
     const p = new Phone(f.url, 'one'); f.phones.push(p);
     assert.equal((await w.call('push-on', { ...p.subscription, endpoint: 'https://evil.example/x' })).status, 400, 'only real push servers');
