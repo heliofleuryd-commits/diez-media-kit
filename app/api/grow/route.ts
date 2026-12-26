@@ -11,7 +11,7 @@ function limited(ip: string) {
 const ipOf = (req: NextRequest) =>
   req.headers.get('x-vercel-forwarded-for') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 
-/** A new signup: first name, email, and a ticked consent box. */
+/** A new signup: first name and email. The words under the button say what they agree to. */
 export async function POST(req: NextRequest) {
   if (limited(ipOf(req))) return NextResponse.json({ error: 'Too many tries. Wait a minute.' }, { status: 429 });
   const b = await req.json().catch(() => null) as Record<string, unknown> | null;
@@ -20,7 +20,6 @@ export async function POST(req: NextRequest) {
   const email = cleanEmail(b.email);
   if (!String(b.firstName ?? '').trim()) return NextResponse.json({ error: 'Add your first name.' }, { status: 400 });
   if (!validEmail(email)) return NextResponse.json({ error: 'That email doesn\'t look right.' }, { status: 400 });
-  if (b.consent !== true) return NextResponse.json({ error: 'Tick the box so I can email you.' }, { status: 400 });
 
   const signup = await addSignup({
     firstName: b.firstName, email, source: b.source,

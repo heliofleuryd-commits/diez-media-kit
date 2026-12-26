@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = { title: 'Diez | Privacy policy', robots: { index: false } };
 
-const H = ({ children }: { children: React.ReactNode }) => <h2 className="font-bold text-lg text-white mt-7 mb-2">{children}</h2>;
+const H = ({ children }: { children: React.ReactNode }) => <h2 className="font-bold text-lg text-black mt-7 mb-2">{children}</h2>;
 
 export default function GrowPrivacyPage() {
   return (
-    <main className="min-h-screen font-montserrat text-white px-5 py-10">
-      <div className="mx-auto w-full max-w-xl rounded-2xl border border-white/10 bg-[#141418] p-6 text-[15px] leading-relaxed font-medium text-white/75">
-        <h1 className="font-extrabold text-3xl leading-none text-white">Privacy policy</h1>
-        <p className="mt-2 text-white/50 text-sm">For the free course signup at diez.gg/grow. Last updated 26 December 2026.</p>
+    <main className="min-h-screen font-montserrat text-black px-5 py-10">
+      <div className="mx-auto w-full max-w-xl text-[15px] leading-relaxed font-medium text-[#333]">
+        <h1 className="font-black uppercase text-3xl leading-none text-black">Privacy policy</h1>
+        <p className="mt-2 text-[#666] text-sm">For the free course signup at diez.gg/grow. Last updated 26 December 2026.</p>
 
         <H>Who is responsible</H>
         <p>Diez (diez.gg), based in Spain. To ask anything about your data, email hello@diez.gg.</p>
@@ -18,12 +18,12 @@ export default function GrowPrivacyPage() {
         <ul className="list-disc pl-5 space-y-1">
           <li>Your first name and email address.</li>
           <li>Your answer to the optional question, if you give one.</li>
-          <li>The date you signed up and the fact that you ticked the consent box.</li>
+          <li>The date you signed up and the words you agreed to under the button.</li>
           <li>Where you came from (for example Instagram) and your country.</li>
         </ul>
 
         <H>Why, and on what basis</H>
-        <p>To send you the free course when it is out, and other emails from Diez about growing on social media, which can include paid offers. The legal basis is your consent (Article 6(1)(a) GDPR), given by ticking the box.</p>
+        <p>To send you the free course when it is out, and other emails from Diez about growing on social media, which can include paid offers. The legal basis is your consent (Article 6(1)(a) GDPR), given by signing up, where the words under the button say what you agree to.</p>
 
         <H>Changing your mind</H>
         <p>Every email has an unsubscribe link. You can also email hello@diez.gg and I will remove you. Withdrawing consent does not affect emails sent before that.</p>

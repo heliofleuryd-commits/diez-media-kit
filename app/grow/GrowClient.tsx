@@ -4,16 +4,16 @@ import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { CONSENT_TEXT } from '@/lib/growConsent';
 
-export interface Side { count: string; date: string; shot: string | null }
-export interface Result { moment: string; gain: string; time: string; account?: string; before?: Side; after?: Side }
+export interface Result { moment: string; gain: string; time: string }
+export interface Account { name: string; label: string; shot: string; alt: string; before?: { shot: string; alt: string; label: string } }
 
 const LEARN = [
-  'How to spot a big moment before everyone else',
-  'How to write hooks that stop the scroll',
-  'How to turn views into followers',
+  ['Spot it', 'How to spot a big moment before everyone else'],
+  ['Hook it', 'How to write hooks that stop the scroll'],
+  ['Keep it', 'How to turn views into followers'],
 ];
-const card = 'rounded-2xl border border-white/10 bg-[#141418]';
-const input = 'w-full h-12 rounded-xl bg-[#0b0b0e] border border-white/15 text-white placeholder:text-white/40 px-4 text-base font-medium outline-none focus-visible:border-white/60';
+const field = 'w-full h-12 bg-white border border-[#bdbdbd] px-4 text-base font-medium text-black placeholder:text-[#767676] outline-none focus:border-black';
+const button = 'w-full h-14 bg-[#222] text-white font-bold uppercase tracking-wide text-base disabled:opacity-60';
 
 /** Where the visitor came from: the link's utm_source, else the site that sent them. */
 function trafficSource() {
@@ -28,7 +28,6 @@ function SignupForm({ onDone }: { onDone: (d: Done) => void }) {
   const uid = useId();
   const [firstName, setFirstName] = useState('');
   const [email, setEmail] = useState('');
-  const [consent, setConsent] = useState(false);
   const [website, setWebsite] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,12 +35,11 @@ function SignupForm({ onDone }: { onDone: (d: Done) => void }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (!consent) { setError('Tick the box so I can email you.'); return; }
     setBusy(true); setError('');
     try {
       const res = await fetch('/api/grow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ firstName, email, consent, website, source: trafficSource() }),
+        body: JSON.stringify({ firstName, email, website, source: trafficSource() }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setError(j.error || 'Something went wrong. Try again.'); return; }
@@ -50,32 +48,21 @@ function SignupForm({ onDone }: { onDone: (d: Done) => void }) {
   }
 
   return (
-    <form onSubmit={submit} className={`${card} p-4 flex flex-col gap-3`}>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor={`${uid}-name`} className="sr-only">First name</label>
-          <input id={`${uid}-name`} className={input} placeholder="First name" autoComplete="given-name" required maxLength={60}
-            value={firstName} onChange={e => setFirstName(e.target.value)} />
-        </div>
-        <div>
-          <label htmlFor={`${uid}-email`} className="sr-only">Email</label>
-          <input id={`${uid}-email`} className={input} type="email" inputMode="email" placeholder="Email" autoComplete="email" required maxLength={200}
-            value={email} onChange={e => setEmail(e.target.value)} />
-        </div>
-      </div>
+    <form onSubmit={submit} className="flex flex-col gap-3 text-left">
+      <label htmlFor={`${uid}-name`} className="sr-only">First name</label>
+      <input id={`${uid}-name`} className={field} placeholder="First name" autoComplete="given-name" required maxLength={60}
+        value={firstName} onChange={e => setFirstName(e.target.value)} />
+      <label htmlFor={`${uid}-email`} className="sr-only">Email</label>
+      <input id={`${uid}-email`} className={field} type="email" inputMode="email" placeholder="Email" autoComplete="email" required maxLength={200}
+        value={email} onChange={e => setEmail(e.target.value)} />
       {/* People never see this field. Bots fill it in. */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={website} onChange={e => setWebsite(e.target.value)} />
-      <label className="flex items-start gap-3 text-[13px] leading-snug text-white/70 font-medium">
-        <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); setError(''); }}
-          className="mt-0.5 h-5 w-5 flex-shrink-0 rounded accent-white" />
-        <span>{CONSENT_TEXT} <Link href="/grow/privacy" className="underline underline-offset-2 text-white/90">Privacy policy</Link></span>
-      </label>
-      <button type="submit" disabled={busy}
-        className="min-h-[52px] rounded-xl bg-white text-black font-bold text-base transition-transform active:scale-[0.98] disabled:opacity-60">
-        {busy ? 'One second…' : 'Get it first'}
-      </button>
-      <p role="alert" className={`text-sm font-semibold text-center ${error ? 'text-[#ff9b9b]' : 'hidden'}`}>{error}</p>
-      <p className="text-xs text-white/50 text-center font-medium">Free. Unsubscribe any time.</p>
+      <button type="submit" disabled={busy} className={button}>{busy ? 'One second…' : 'Get it first'}</button>
+      {error && <p role="alert" className="text-sm font-semibold text-[#b00020] text-center">{error}</p>}
+      <p className="text-xs text-[#555] text-center leading-relaxed">
+        Free. Unsubscribe any time.<br />
+        {CONSENT_TEXT} <Link href="/grow/privacy" className="underline whitespace-nowrap">Privacy policy</Link>
+      </p>
     </form>
   );
 }
@@ -98,107 +85,122 @@ function Thanks({ done }: { done: Done }) {
   }
 
   return (
-    <div className={`${card} p-5 flex flex-col gap-4`} role="status">
-      <div>
-        <h2 className="font-extrabold text-2xl leading-none text-white">You&apos;re in.</h2>
-        <p className="mt-2 text-white/70 font-medium">I&apos;ll email you the moment it drops.</p>
+    <div className="flex flex-col gap-4 text-left" role="status">
+      <div className="text-center">
+        <p className="font-black uppercase text-2xl">You&apos;re in.</p>
+        <p className="mt-1 text-[#333] font-medium">I&apos;ll email you the moment it drops.</p>
       </div>
       {state === 'sent' ? (
-        <p className="font-semibold text-white">Got it. Thanks.</p>
+        <p className="font-semibold text-center">Got it. Thanks.</p>
       ) : (
         <form onSubmit={send} className="flex flex-col gap-3">
-          <label htmlFor="grow-answer" className="font-semibold text-white">
-            What&apos;s stopping you growing right now? <span className="font-medium text-white/50 text-sm">(optional)</span>
+          <label htmlFor="grow-answer" className="font-bold">
+            What&apos;s stopping you growing right now? <span className="font-medium text-[#666] text-sm">(optional)</span>
           </label>
           <textarea id="grow-answer" rows={3} maxLength={1000} value={answer} onChange={e => setAnswer(e.target.value)}
-            className="w-full rounded-xl bg-[#0b0b0e] border border-white/15 text-white placeholder:text-white/40 px-4 py-3 text-base font-medium outline-none focus-visible:border-white/60"
+            className="w-full bg-white border border-[#bdbdbd] px-4 py-3 text-base font-medium text-black placeholder:text-[#767676] outline-none focus:border-black"
             placeholder="One line is plenty." />
-          <button type="submit" disabled={!answer.trim() || state === 'busy'}
-            className="h-12 rounded-xl font-semibold text-white border border-white/20 bg-white/5 disabled:opacity-45">
-            {state === 'busy' ? 'Sending…' : 'Send'}
-          </button>
-          {state === 'error' && <p role="alert" className="text-sm font-semibold text-[#ff9b9b]">That didn&apos;t save. Try again.</p>}
+          <button type="submit" disabled={!answer.trim() || state === 'busy'} className={button}>{state === 'busy' ? 'Sending…' : 'Send'}</button>
+          {state === 'error' && <p role="alert" className="text-sm font-semibold text-[#b00020]">That didn&apos;t save. Try again.</p>}
         </form>
       )}
     </div>
   );
 }
 
-const SectionTitle = ({ children }: { children: React.ReactNode }) => (
-  <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-white/50">{children}</h2>
+const Title = ({ children }: { children: React.ReactNode }) => (
+  <h2 className="font-black uppercase text-[1.7rem] sm:text-4xl leading-tight">{children}</h2>
 );
+const Divider = () => <hr className="my-12 border-0 border-t border-dashed border-[#9a9a9a]" />;
 
-export default function GrowClient({ results }: { results: Result[] }) {
+export default function GrowClient({ results, accounts }: { results: Result[]; accounts: Account[] }) {
   const [done, setDone] = useState<Done | null>(null);
   // The thank-you replaces the form the visitor used, so bring it into view
   useEffect(() => { if (done) document.getElementById('grow-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [done]);
 
   return (
-    <main className="min-h-screen font-montserrat text-white px-5 pb-16">
-      <div className="mx-auto w-full max-w-xl">
+    <main className="min-h-screen font-montserrat text-black text-center px-5 pb-14">
+      <div className="mx-auto w-full max-w-md sm:max-w-2xl">
         {/* First screen */}
-        <section id="grow-top" className="pt-6 sm:pt-12 flex flex-col gap-4">
-          <p className="text-sm font-extrabold tracking-[0.2em] text-white/60">DIEZ</p>
-          <h1 className="font-extrabold text-[2rem] sm:text-5xl leading-[1.08] tracking-tight">
-            I gained 300K followers in 30 days. <span className="text-white/55">Here&apos;s how.</span>
+        <section id="grow-top" className="pt-8 sm:pt-14">
+          <h1 className="font-black uppercase text-[1.9rem] sm:text-5xl leading-[1.1]">
+            I gained 300K followers in 30 days. Here&apos;s how.
           </h1>
-          <p className="text-base sm:text-lg font-medium text-white/70">
+          <p className="mt-3 text-base sm:text-lg font-medium text-[#333]">
             I&apos;m putting it all in a free course. Get it before anyone else.
           </p>
-          {done ? <Thanks done={done} /> : <SignupForm onDone={setDone} />}
+          <div className="mt-6 mx-auto max-w-md">
+            {done ? <Thanks done={done} /> : <SignupForm onDone={setDone} />}
+          </div>
         </section>
+
+        <Divider />
 
         {/* Results */}
-        <section className="mt-16 flex flex-col gap-4">
-          <SectionTitle>Why it works</SectionTitle>
-          <p className="text-2xl font-extrabold tracking-tight leading-tight">Three big moments. One way of working.</p>
-          <div className="grid grid-cols-1 gap-4">
+        <section>
+          <Title>Why it works</Title>
+          <p className="mt-2 font-medium text-[#333]">Three big moments. One way of working.</p>
+          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
             {results.map(r => (
-              <article key={r.moment} className={`${card} p-5`}>
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/50">{r.moment}</p>
-                <p className="mt-2 font-extrabold leading-none text-5xl sm:text-6xl tracking-tight">{r.gain}</p>
-                <p className="mt-1.5 font-medium text-white/70">followers {r.time}{r.account ? ` · ${r.account}` : ''}</p>
-                {r.before && r.after && (
-                  <div className="mt-5 grid grid-cols-2 gap-3">
-                    {([['Before', r.before], ['After', r.after]] as const).map(([label, side]) => (
-                      <figure key={label} className="rounded-xl border border-white/10 bg-[#0b0b0e] p-3">
-                        <figcaption className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45">{label} · {side.date}</figcaption>
-                        <p className="mt-1 text-xl font-extrabold">{side.count}</p>
-                        {side.shot && <img src={side.shot} alt={`${r.account ?? r.moment} ${label.toLowerCase()}: ${side.count} followers on ${side.date}`} loading="lazy" className="mt-3 w-full rounded-lg border border-white/10" />}
-                      </figure>
-                    ))}
-                  </div>
-                )}
-              </article>
+              <div key={r.moment}>
+                <p className="font-black text-6xl sm:text-5xl leading-none">{r.gain}</p>
+                <p className="mt-2 font-bold uppercase">{r.moment}</p>
+                <p className="text-sm font-medium text-[#555]">followers {r.time}</p>
+              </div>
             ))}
           </div>
-          <p className="text-xs font-medium text-white/45">My results, on my accounts. Yours will depend on your niche, your timing and the work you put in.</p>
+          {accounts.length > 0 && (
+            <div className="mt-12 flex flex-col gap-10">
+              {accounts.map(a => (
+                <div key={a.name}>
+                  <p className="font-bold uppercase">{a.name}</p>
+                  <div className={`mt-3 grid grid-cols-1 gap-4 items-center ${a.before ? 'sm:grid-cols-2' : ''}`}>
+                    {a.before && (
+                      <figure>
+                        <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-[#555]">{a.before.label}</figcaption>
+                        <img src={a.before.shot} alt={a.before.alt} loading="lazy" className="w-full h-auto border border-[#d9d9d9]" />
+                      </figure>
+                    )}
+                    <figure>
+                      <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-[#555]">{a.label}</figcaption>
+                      <img src={a.shot} alt={a.alt} loading="lazy" className="w-full h-auto border border-[#d9d9d9]" />
+                    </figure>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-8 text-xs font-medium text-[#666]">My results, on my accounts. Yours will depend on your niche, your timing and the work you put in.</p>
         </section>
+
+        <Divider />
 
         {/* What's in it */}
-        <section className="mt-16 flex flex-col gap-4">
-          <SectionTitle>What you&apos;ll learn</SectionTitle>
-          <ol className={`${card} divide-y divide-white/10`}>
-            {LEARN.map((t, i) => (
-              <li key={t} className="p-4 flex items-center gap-4">
-                <span className="text-sm font-bold text-white/40 w-5 flex-shrink-0">0{i + 1}</span>
-                <span className="font-semibold text-[17px] leading-snug">{t}</span>
-              </li>
+        <section>
+          <Title>What you&apos;ll learn</Title>
+          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
+            {LEARN.map(([name, text], i) => (
+              <div key={name}>
+                <p className="font-black uppercase text-xl">#{i + 1}. {name}</p>
+                <p className="mt-1 font-medium text-[#333]">{text}</p>
+              </div>
             ))}
-          </ol>
+          </div>
         </section>
+
+        <Divider />
 
         {/* Second form */}
-        <section className="mt-16 flex flex-col gap-4">
-          <SectionTitle>Get it first</SectionTitle>
-          <p className="text-2xl font-extrabold tracking-tight leading-tight">It isn&apos;t out yet. Leave your email and you&apos;ll have it the day it is.</p>
-          {done
-            ? <p className={`${card} p-5 font-semibold`}>You&apos;re in. I&apos;ll email you the moment it drops.</p>
-            : <SignupForm onDone={setDone} />}
+        <section>
+          <Title>Get it first</Title>
+          <p className="mt-2 font-medium text-[#333]">It isn&apos;t out yet. Leave your email and you&apos;ll have it the day it is.</p>
+          <div className="mt-6 mx-auto max-w-md">
+            {done ? <p className="font-bold">You&apos;re in. I&apos;ll email you the moment it drops.</p> : <SignupForm onDone={setDone} />}
+          </div>
         </section>
 
-        <footer className="mt-14 text-center text-xs font-medium text-white/45">
-          © Diez · <Link href="/grow/privacy" className="underline underline-offset-2">Privacy policy</Link>
+        <footer className="mt-14 text-xs font-medium text-[#666]">
+          © Diez · <Link href="/grow/privacy" className="underline whitespace-nowrap">Privacy policy</Link>
         </footer>
       </div>
     </main>
