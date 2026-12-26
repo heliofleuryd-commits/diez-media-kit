@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import { CONSENT_TEXT } from '@/lib/growConsent';
 
 export interface Result { moment: string; gain: string; time: string }
-export interface Account { name: string; label: string; shot: string; alt: string; gap?: string; before?: { shot: string; alt: string; label: string } }
+export interface Account { name: string; label: string; count: string; shot: string; alt: string; gap?: string; before?: { shot: string; alt: string; label: string; count: string } }
 
 const LEARN = [
   ['Spot it', 'How to spot a big moment before everyone else'],
@@ -112,16 +112,18 @@ const Title = ({ children }: { children: React.ReactNode }) => (
   <h2 className="font-black uppercase text-[1.7rem] sm:text-4xl leading-tight">{children}</h2>
 );
 /** One profile screenshot in a fixed frame, so a pair lines up: same size, pinned to the top. */
-const Shot = ({ title, sub, src, alt }: { title: string; sub: string; src: string; alt: string }) => (
+const Shot = ({ title, sub, count, src, alt }: { title: string; sub: string; count: string; src: string; alt: string }) => (
   <figure>
     <figcaption>
-      <span className="block font-black uppercase text-3xl leading-none">{title}</span>
-      <span className="block mt-1 text-sm font-bold uppercase text-[#444]">{sub}</span>
+      <span className="block font-black uppercase text-xl sm:text-3xl leading-none">{title}</span>
+      <span className="block mt-1 text-[11px] sm:text-sm font-bold uppercase text-[#444]">{sub}</span>
+      <span className="block mt-2 font-black text-[2.1rem] sm:text-6xl leading-none">{count}</span>
+      <span className="block text-xs sm:text-sm font-bold uppercase">followers</span>
     </figcaption>
-    <img src={src} alt={alt} loading="lazy" className="mt-3 w-full h-auto" />
+    <img src={src} alt={alt} loading="lazy" className="mt-2 w-full h-auto" />
   </figure>
 );
-const Divider = () => <hr className="my-12 border-0 border-t border-dashed border-[#9a9a9a]" />;
+const Divider = () => <hr className="my-9 sm:my-12 border-0 border-t border-dashed border-[#9a9a9a]" />;
 
 export default function GrowClient({ results, accounts }: { results: Result[]; accounts: Account[] }) {
   const [done, setDone] = useState<Done | null>(null);
@@ -132,64 +134,63 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
     <main className="min-h-screen font-montserrat text-black text-center px-5 pb-14">
       <div className="mx-auto w-full max-w-md sm:max-w-2xl">
         {/* First screen */}
-        <section id="grow-top" className="pt-8 sm:pt-14">
+        <section id="grow-top" className="pt-6 sm:pt-14">
           <h1 className="font-black uppercase text-[1.9rem] sm:text-5xl leading-[1.1]">
             I gained 300K followers in 30 days. Here&apos;s how.
           </h1>
           <p className="mt-3 text-base sm:text-lg font-medium text-[#333]">
             I&apos;m putting it all in a free course. Get it before anyone else.
           </p>
-          <div className="mt-6 mx-auto max-w-md">
+          <div className="mt-5 mx-auto max-w-md">
             {done ? <Thanks done={done} /> : <SignupForm onDone={setDone} />}
           </div>
         </section>
 
         {/* Results: one light blue band, edge to edge */}
-        <section className="mt-12 py-12 bg-[#e6f1fb] shadow-[0_0_0_100vmax_#e6f1fb] [clip-path:inset(0_-100vmax)]">
+        <section className="mt-8 py-8 sm:mt-12 sm:py-12 bg-[#e6f1fb] shadow-[0_0_0_100vmax_#e6f1fb] [clip-path:inset(0_-100vmax)]">
           <Title>Why it works</Title>
           <p className="mt-2 font-medium text-[#333]">Three big moments. One way of working.</p>
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
+          <div className="mt-6 grid grid-cols-3 gap-3 sm:gap-8">
             {results.map(r => (
               <div key={r.moment}>
-                <p className="font-black text-6xl sm:text-5xl leading-none">{r.gain}</p>
-                <p className="mt-2 font-bold uppercase">{r.moment}</p>
-                <p className="text-sm font-medium text-[#555]">followers {r.time}</p>
+                <p className="font-black text-[1.75rem] sm:text-5xl leading-none">{r.gain}</p>
+                <p className="mt-1.5 text-xs sm:text-base font-bold uppercase leading-tight">{r.moment}</p>
+                <p className="text-[11px] sm:text-sm font-medium text-[#555]">{r.time}</p>
               </div>
             ))}
           </div>
           {accounts.length > 0 && (
-            <div className="mt-12 flex flex-col gap-12">
+            <div className="mt-8 flex flex-col gap-8 sm:mt-12 sm:gap-12">
               {accounts.map(a => (
                 <div key={a.shot}>
                   <p className="font-black uppercase text-lg">{a.name}</p>
                   {a.before ? (
-                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-4 items-start">
-                      <Shot title="Before" sub={a.before.label} src={a.before.shot} alt={a.before.alt} />
+                    <div className="mt-3 grid grid-cols-[1fr_auto_1fr] gap-2 sm:gap-4 items-start">
+                      <Shot title="Before" sub={a.before.label} count={a.before.count} src={a.before.shot} alt={a.before.alt} />
                       <div className="flex flex-col items-center justify-center self-center font-black uppercase" aria-label={a.gap ? `${a.gap} later` : 'later'}>
-                        {a.gap && <span className="text-sm">{a.gap}</span>}
-                        <span className="text-4xl leading-none sm:hidden" aria-hidden="true">↓</span>
-                        <span className="text-4xl leading-none hidden sm:block" aria-hidden="true">→</span>
+                        {a.gap && <span className="text-[10px] sm:text-sm leading-tight max-w-[3.5rem] sm:max-w-none">{a.gap}</span>}
+                        <span className="text-2xl sm:text-4xl leading-none" aria-hidden="true">→</span>
                       </div>
-                      <Shot title="After" sub={a.label} src={a.shot} alt={a.alt} />
+                      <Shot title="After" sub={a.label} count={a.count} src={a.shot} alt={a.alt} />
                     </div>
                   ) : (
-                    <div className="mt-4 mx-auto max-w-md"><Shot title="Today" sub={a.label} src={a.shot} alt={a.alt} /></div>
+                    <div className="mt-4 mx-auto max-w-md"><Shot title="Today" sub={a.label} count={a.count} src={a.shot} alt={a.alt} /></div>
                   )}
                 </div>
               ))}
             </div>
           )}
-          <p className="mt-8 text-xs font-medium text-[#666]">My results, on my accounts. Yours will depend on your niche, your timing and the work you put in.</p>
+          <p className="mt-6 text-xs font-medium text-[#666]">My results, on my accounts. Yours will depend on your niche, your timing and the work you put in.</p>
         </section>
 
         {/* What's in it */}
-        <section className="mt-12">
+        <section className="mt-10 sm:mt-12">
           <Title>What you&apos;ll learn</Title>
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-8">
             {LEARN.map(([name, text], i) => (
               <div key={name}>
-                <p className="font-black uppercase text-xl">#{i + 1}. {name}</p>
-                <p className="mt-1 font-medium text-[#333]">{text}</p>
+                <p className="font-black uppercase text-lg sm:text-xl leading-tight">#{i + 1}. {name}</p>
+                <p className="font-medium text-[#333]">{text}</p>
               </div>
             ))}
           </div>
@@ -206,7 +207,7 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
           </div>
         </section>
 
-        <footer className="mt-14 text-xs font-medium text-[#666]">
+        <footer className="mt-10 text-xs font-medium text-[#666]">
           © Diez · <Link href="/grow/privacy" className="underline whitespace-nowrap">Privacy policy</Link>
         </footer>
       </div>
