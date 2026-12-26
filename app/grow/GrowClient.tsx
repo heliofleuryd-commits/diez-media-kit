@@ -118,9 +118,7 @@ const Shot = ({ title, sub, src, alt }: { title: string; sub: string; src: strin
       <span className="block font-black uppercase text-3xl leading-none">{title}</span>
       <span className="block mt-1 text-sm font-bold uppercase text-[#444]">{sub}</span>
     </figcaption>
-    <div className="mt-3 aspect-[4/3] bg-white">
-      <img src={src} alt={alt} loading="lazy" className="w-full h-full object-contain object-top" />
-    </div>
+    <img src={src} alt={alt} loading="lazy" className="mt-3 w-full h-auto" />
   </figure>
 );
 const Divider = () => <hr className="my-12 border-0 border-t border-dashed border-[#9a9a9a]" />;
@@ -146,10 +144,8 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
           </div>
         </section>
 
-        <Divider />
-
-        {/* Results */}
-        <section>
+        {/* Results: one light blue band, edge to edge */}
+        <section className="mt-12 py-12 bg-[#e6f1fb] shadow-[0_0_0_100vmax_#e6f1fb] [clip-path:inset(0_-100vmax)]">
           <Title>Why it works</Title>
           <p className="mt-2 font-medium text-[#333]">Three big moments. One way of working.</p>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
@@ -162,9 +158,9 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
             ))}
           </div>
           {accounts.length > 0 && (
-            <div className="mt-12 flex flex-col gap-8">
+            <div className="mt-12 flex flex-col gap-12">
               {accounts.map(a => (
-                <div key={a.shot} className="bg-[#e6f1fb] px-4 py-6 sm:px-6">
+                <div key={a.shot}>
                   <p className="font-black uppercase text-lg">{a.name}</p>
                   {a.before ? (
                     <div className="mt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-4 items-start">
@@ -186,10 +182,8 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
           <p className="mt-8 text-xs font-medium text-[#666]">My results, on my accounts. Yours will depend on your niche, your timing and the work you put in.</p>
         </section>
 
-        <Divider />
-
         {/* What's in it */}
-        <section>
+        <section className="mt-12">
           <Title>What you&apos;ll learn</Title>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-8">
             {LEARN.map(([name, text], i) => (
