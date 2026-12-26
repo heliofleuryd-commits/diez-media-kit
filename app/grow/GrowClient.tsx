@@ -112,12 +112,11 @@ const Title = ({ children }: { children: React.ReactNode }) => (
   <h2 className="font-black uppercase text-[1.7rem] sm:text-4xl leading-tight">{children}</h2>
 );
 /** One profile screenshot in a fixed frame, so a pair lines up: same size, pinned to the top. */
-const Shot = ({ title, sub, count, src, alt }: { title: string; sub: string; count: string; src: string; alt: string }) => (
+const Shot = ({ title, count, src, alt }: { title: string; count: string; src: string; alt: string }) => (
   <figure>
     <figcaption>
-      <span className="block font-black uppercase text-xl sm:text-3xl leading-none">{title}</span>
-      <span className="block mt-1 text-[11px] sm:text-sm font-bold uppercase text-[#444]">{sub}</span>
-      <span className="block mt-2 font-black text-[2.1rem] sm:text-6xl leading-none">{count}</span>
+      <span className="block font-black uppercase text-lg sm:text-2xl leading-none">{title}</span>
+      <span className="block mt-1 font-black text-[2.1rem] sm:text-6xl leading-none">{count}</span>
       <span className="block text-xs sm:text-sm font-bold uppercase">followers</span>
     </figcaption>
     <img src={src} alt={alt} loading="lazy" className="mt-2 w-full h-auto" />
@@ -166,15 +165,15 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
                   <p className="font-black uppercase text-lg">{a.name}</p>
                   {a.before ? (
                     <div className="mt-3 grid grid-cols-[1fr_auto_1fr] gap-2 sm:gap-4 items-start">
-                      <Shot title="Before" sub={a.before.label} count={a.before.count} src={a.before.shot} alt={a.before.alt} />
+                      <Shot title="Before" count={a.before.count} src={a.before.shot} alt={a.before.alt} />
                       <div className="flex flex-col items-center justify-center self-center font-black uppercase" aria-label={a.gap ? `${a.gap} later` : 'later'}>
                         {a.gap && <span className="text-[10px] sm:text-sm leading-tight max-w-[3.5rem] sm:max-w-none">{a.gap}</span>}
                         <span className="text-2xl sm:text-4xl leading-none" aria-hidden="true">→</span>
                       </div>
-                      <Shot title="After" sub={a.label} count={a.count} src={a.shot} alt={a.alt} />
+                      <Shot title="After" count={a.count} src={a.shot} alt={a.alt} />
                     </div>
                   ) : (
-                    <div className="mt-4 mx-auto max-w-md"><Shot title="Today" sub={a.label} count={a.count} src={a.shot} alt={a.alt} /></div>
+                    <div className="mt-4 mx-auto max-w-md"><Shot title="Today" count={a.count} src={a.shot} alt={a.alt} /></div>
                   )}
                 </div>
               ))}
