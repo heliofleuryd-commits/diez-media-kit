@@ -34,10 +34,10 @@
     // Diez's gaming channel. Any other one (football: Diez Ball) is refused when connecting.
     "YT_CHANNEL_ID": "UCdxcmyJzU0jkjj9fiddKWVQ",
     "YT_CHANNEL_NAME": "DIEZ (@imDiez)",
-    // Football side: Instagram @diezballl and the channel Diez Ball. The two Meta IDs are filled in once the token can see that Page.
+    // Football side: Instagram @diezballl and the channel Diez Ball. The Page is Diezball10, shared to the diez.gg portfolio and assigned to the posting key.
     "FOOTBALL_DRIVE_ROOT_PATH": "DiezBall",
-    "FOOTBALL_FB_PAGE_ID": "",
-    "FOOTBALL_IG_USER_ID": "",
+    "FOOTBALL_FB_PAGE_ID": "1140770989123210",
+    "FOOTBALL_IG_USER_ID": "17841476860759469",
     "FOOTBALL_YT_CHANNEL_ID": "UCwmFq9YQ-y5Yb1mo_Q5q5CQ",
     "FOOTBALL_YT_CHANNEL_NAME": "Diez Ball (@diezball)"
   },
