@@ -10,6 +10,7 @@ const NAV: { section: string; closed?: boolean; items: { label: string; href: st
   { section: 'Channel', items: [
     { label: 'Posting Studio', href: '/upload', icon: 'post' },
     { label: 'Analytics', href: '/admin', icon: 'chart' },
+    { label: 'Signups', href: '/admin/signups', icon: 'mail' },
   ] },
   { section: 'Football', items: [
     { label: 'Content Studio', href: '/football/research', icon: 'film' },

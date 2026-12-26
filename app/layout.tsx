@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Montserrat } from 'next/font/google';
 import './globals.css';
-import Grainient from '@/components/Grainient';
+import SiteBackground from '@/components/SiteBackground';
 import CursorController from '@/components/CursorController';
 
 const montserrat = Montserrat({
@@ -27,9 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={montserrat.variable}>
       <body className="font-montserrat" style={{ background: '#1a0a3d' }}>
         {/* Fixed full-screen animated gradient background */}
-        <div style={{ position: 'fixed', inset: 0, zIndex: 0, background: '#1a0a3d' }}>
-          <Grainient color1="#9edaff" color2="#5227FF" color3="#b0a3f0" />
-        </div>
+        <SiteBackground />
         <CursorController />
         {/* Page content above the gradient */}
         <div style={{ position: 'relative', zIndex: 1 }}>
