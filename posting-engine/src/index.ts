@@ -9,7 +9,7 @@ import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } fro
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
 import { respread } from './oneoff.ts';
-import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView } from './schedule.ts';
+import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -83,6 +83,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'GET state': return json(await state(run));
     case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
     case 'GET bank': return json(await bankView(run));
+    case 'POST bank-out': { const b = await req.json<{ base: string; back?: boolean }>(); await bankOut(run, String(b.base).slice(0, 200), b.back === true); return json({ ok: true }); }
     case 'GET root': return json({ path: await rootPath(run) });
     case 'GET folder': {
       const id = url.searchParams.get('id') ?? '';

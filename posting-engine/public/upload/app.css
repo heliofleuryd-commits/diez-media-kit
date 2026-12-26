@@ -397,3 +397,31 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .book b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; } .book small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book .left { position: absolute; z-index: 1; top: 6px; right: 6px; padding: 2px 7px; border-radius: 999px; background: rgb(16 16 20 / .8); color: #fff; font-size: 11px; font-weight: 700; line-height: 1.5; }
 .book.skel > i { aspect-ratio: 9 / 14; border-radius: 14px; }
+
+/* Home: the calendar is one week in a line; the handle opens the month */
+.folded .wk:not(.cur) { grid-template-rows: 1fr; opacity: 1; }
+.fold-w, .fold-m { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .44s cubic-bezier(.3, .9, .3, 1), opacity .3s; } .fold-w > *, .fold-m > * { min-height: 0; overflow: hidden; }
+.wall.folded .fold-m, .wall:not(.folded) .fold-w { grid-template-rows: 0fr; opacity: 0; }
+.weekline { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 2px 0; }
+.weekline button { display: grid; justify-items: center; gap: 5px; padding: 8px 0 7px; border: 0; border-radius: 18px; background: none; color: var(--text); transition: transform .18s, background-color .25s, color .25s; } .weekline button:active:not(:disabled) { transform: scale(.92); }
+.weekline small { font-size: 10.5px; font-weight: 600; color: var(--dim); } .weekline b { font-size: 12px; font-weight: 800; line-height: 1; } .weekline button:disabled { opacity: .4; cursor: default; }
+.weekline .cell { position: relative; display: grid; place-items: center; width: 40px; height: 38px; font-size: 16px; font-weight: 700; }
+.weekline .has .cell > .num { position: absolute; z-index: 3; right: -3px; bottom: -2px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--panel); color: var(--text); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 1px 3px rgb(15 15 20 / .2); }
+.weekline .today small { color: var(--text); font-weight: 800; }
+.weekline [aria-pressed=true] { background: var(--text); color: #fff; } .weekline [aria-pressed=true] small { color: rgb(255 255 255 / .7); } .weekline [aria-pressed=true] .stack .pic { box-shadow: 0 0 0 2px var(--text); } .weekline [aria-pressed=true] .stack.more::after { box-shadow: 0 0 0 2px var(--text); }
+.grab { height: 34px; touch-action: none; cursor: grab; }
+.dayline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .dayline span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#day-list { scroll-margin-top: 84px; }
+/* Bank: one row a video */
+.rows { display: grid; gap: 10px; } .rows .vid { width: 100%; border: 0; text-align: left; } #reels .rows .vid .pic { width: 52px; height: 72px; border-radius: 10px; }
+.backrow { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+
+/* The tab bar on a phone: four equal places, the name under each picture. Only the pill moves, so it stays smooth while the page changes. */
+@media (max-width: 680px) {
+  .tabs button, .tabs button[aria-selected=true] { flex-direction: column; gap: 3px; width: 68px; height: 50px; padding: 0; transition: color .22s; }
+  .tabs button span, .tabs button[aria-selected=true] span { max-width: none; margin: 0; opacity: 1; font-size: 10px; font-weight: 700; line-height: 1; transition: none; }
+  .tabs svg { width: 21px; height: 21px; } .tabs .pill { height: 50px; }
+}
+.tabs .pill { will-change: transform; transition: transform .38s cubic-bezier(.25, 1, .35, 1), width .38s cubic-bezier(.25, 1, .35, 1); }
+.weekline { padding: 0; } .weekline button { display: block; padding: 0; outline-offset: -2px; box-shadow: none; } .weekline .in { display: grid; justify-items: center; gap: 5px; padding: 8px 0 8px; }
+.tabs { background: rgb(255 255 255 / .92); }

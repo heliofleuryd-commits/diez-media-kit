@@ -133,6 +133,7 @@ function route() {
   renderJump();
   if (moved) {
     at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0);
+    lastY = Math.max(scrollY, 0); quiet = performance.now() + 500;
     const el = $(name === 'video' ? 'video' : PANELS[name]); // The page comes in from the side you moved to
     el.classList.remove('in-l', 'in-r', 'in-up'); void el.offsetWidth;
     el.classList.add(was < 0 || to < 0 || was === to ? 'in-up' : to > was ? 'in-r' : 'in-l');
@@ -140,38 +141,32 @@ function route() {
 }
 addEventListener('hashchange', route);
 $('tab-log').onclick = () => showTab(here().name === 'log' ? 'home' : 'log');
-/** The tab bar. On a phone only the tab you are on shows its name, in a slot of one fixed width, so the dark pill knows where to land before anything has moved. */
+/** The tab bar. Every tab keeps its place and size, so the only thing that moves is the dark pill, and that never waits for the page. */
 const bar = document.querySelector('.tabs'), pill = bar.querySelector('.pill');
-const PAD = 6, GAP = 2, ICON = 52; // As in app.css
-let onW = ICON, held = null, lastHold = 0; // held: a finger is on the bar
+const GAP = 2; // As in app.css
+let held = null, lastHold = 0; // held: a finger is on the bar
 const nowTab = () => TABS.find(t => $(`tab-${t}`).getAttribute('aria-selected') === 'true');
-/** Where each tab sits when `on` is the chosen one. */
-function slots(on) {
-  if (!phone.matches) return TABS.map(t => ({ t, x: $(`tab-${t}`).offsetLeft, w: $(`tab-${t}`).offsetWidth }));
-  let x = PAD;
-  return TABS.map(t => { const slot = { t, x, w: t === on ? onW : ICON }; x += slot.w + GAP; return slot; });
-}
+const slots = () => TABS.map(t => ({ t, x: $(`tab-${t}`).offsetLeft, w: $(`tab-${t}`).offsetWidth }));
 function movePill() {
-  onW = ICON + 8 + Math.max(...TABS.map(t => $(`tab-${t}`).querySelector('span').scrollWidth));
-  bar.style.setProperty('--on', `${onW}px`);
-  const on = nowTab(), slot = slots(on).find(x => x.t === on);
+  const on = nowTab(), slot = slots().find(x => x.t === on);
   pill.hidden = !slot;
   if (!slot) return;
-  const lean = held ? Math.max(-9, Math.min(9, (held.x - slot.x - slot.w / 2) / 4)) : 0; // Under a finger it leans towards it
-  pill.style.width = `${slot.w}px`; pill.style.transform = `translateX(${slot.x + lean}px)`;
+  const lean = held ? Math.max(-7, Math.min(7, (held.x - slot.x - slot.w / 2) / 4)) : 0; // Under a finger it leans towards it
+  pill.style.width = `${slot.w}px`; pill.style.transform = `translate3d(${slot.x + lean}px, 0, 0)`;
 }
 addEventListener('resize', movePill); phone.addEventListener('change', movePill); document.fonts?.ready.then(movePill);
 // The bar gets out of the way while you read down, and is back as soon as you scroll up
-let lastY = 0;
+let lastY = 0, quiet = 0; // quiet: a tab was just changed, and the page moved by itself
 addEventListener('scroll', () => {
   const y = Math.max(scrollY, 0);
+  if (performance.now() < quiet) { lastY = y; return; }
   if (Math.abs(y - lastY) < 8) return;
   bar.classList.toggle('away', !held && y > lastY && y > 120 && y + innerHeight < document.documentElement.scrollHeight - 40);
   lastY = y; closePop();
 }, { passive: true });
 // A tap switches as the finger lands. Keep it down and slide, and the tabs change under it.
 const inBar = e => { const r = bar.getBoundingClientRect(); return e.clientX - r.left - (r.width - bar.offsetWidth) / 2; };
-const tabAt = x => { const l = slots(nowTab()); return (l.find(slot => x < slot.x + slot.w + GAP / 2) ?? l.at(-1)).t; };
+const tabAt = x => { const l = slots(); return (l.find(slot => x < slot.x + slot.w + GAP / 2) ?? l.at(-1)).t; };
 function goTab(t, swap) {
   if (here().name === t) return false;
   if (swap) { history.replaceState(null, '', `#${t}`); route(); } else showTab(t);
@@ -181,12 +176,13 @@ bar.addEventListener('pointerdown', e => {
   if (e.button || held) return;
   held = { id: e.pointerId, x: inBar(e) };
   try { bar.setPointerCapture(e.pointerId); } catch { /* Nothing to hold on to */ }
-  bar.classList.add('held');
+  held.lift = setTimeout(() => bar.classList.add('held'), 160); // A quick tap doesn't lift it
   held.changed = goTab(tabAt(held.x));
   movePill();
 });
 bar.addEventListener('pointermove', e => {
   if (held?.id !== e.pointerId) return;
+  if (Math.abs(inBar(e) - held.x) > 3) bar.classList.add('held');
   held.x = inBar(e);
   if (goTab(tabAt(held.x), true)) held.changed = true;
   movePill();
@@ -194,7 +190,7 @@ bar.addEventListener('pointermove', e => {
 for (const type of ['pointerup', 'pointercancel']) bar.addEventListener(type, e => {
   if (held?.id !== e.pointerId) return;
   if (!held.changed && type === 'pointerup' && scrollY > 0) scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); // A tap on the tab you are on goes back to the top
-  held = null; lastHold = performance.now(); bar.classList.remove('held'); movePill();
+  clearTimeout(held.lift); held = null; lastHold = performance.now(); bar.classList.remove('held'); movePill();
 });
 bar.addEventListener('contextmenu', e => e.preventDefault()); // A long hold is for sliding
 for (const t of TABS) {
@@ -315,22 +311,22 @@ function renderBank() {
   const mode = !bank ? 'browse' : focus ? 'focusmode' : 'shelfmode', l = bankList ?? [];
   $('reels').classList.remove('browse', 'focusmode', 'shelfmode'); $('reels').classList.add(mode);
   $('search').placeholder = bank ? 'Search the bank, like bugatti' : 'Search this folder';
-  $('bank-head').replaceChildren(...(focus ? [h('button', { type: 'button', class: 'btn small back', onclick: () => setBank(true) }, icon('back'), 'Bank')] : [
+  $('bank-head').replaceChildren(...(focus ? [h('div', { class: 'backrow' }, h('button', { type: 'button', class: 'btn small back', onclick: () => setBank(true) }, icon('back'), 'Bank'),
+    h('button', { type: 'button', class: 'link', onclick: () => ask({ text: `Take ${title(focus)} out of the Bank?`, body: 'For a video that is already on Instagram, posted by hand. It stays in Drive and under Folders.', ok: 'Take it out',
+      onOk: async () => { const name = title(focus); await api('bank-out', { base: focus }); setBank(true); await loadBank(true); toast(`${name} is out of the Bank.`); } }) }, 'Already posted?'))] : [
     h('div', { class: 'total' }, h('b', { class: 'num' }, bankList ? String(l.length) : '–'),
       h('p', { class: 'dim' }, bankList ? `${l.length === 1 ? 'video' : 'videos'} not on Instagram yet · ${plural(l.reduce((n, g) => n + g.left, 0), 'version')}` : bankErr ? 'Can\'t count right now' : 'Counting what is left…')),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[true, 'Bank'], [false, 'Folders']].map(([on, label]) => h('button', { type: 'button', 'aria-pressed': String(bank === on), onclick: () => setBank(on) }, label)))]));
   if (mode !== 'shelfmode') return $('shelf').replaceChildren();
   if (!bankList) return $('shelf').replaceChildren(bankErr ? h('div', { class: 'card empty bad' }, bankErr) : h('div', { class: 'shelf', role: 'status', 'aria-label': 'Loading the bank' }, Array.from({ length: 9 }, () => h('div', { class: 'book skel' }, h('i')))));
   const hit = l.filter(g => !query || found(g.base)), top = Math.min(...l.map(g => g.path.length));
-  const book = g => h('button', { type: 'button', class: 'book', 'aria-label': `${title(g.base)}, ${g.left} of ${plural(g.total, 'version')} left`, onclick: () => openBook(g) },
-    picture(`/upload/api/preview?id=${encodeURIComponent(g.face)}`, h('span', { class: 'left num' }, g.left === g.total ? String(g.left) : `${g.left}/${g.total}`)),
-    h('b', {}, title(g.base)), g.path.length > top && h('small', { class: 'dim' }, g.path.at(-1).name));
-  const row = (name, hint, list) => list.length > 0 && h('section', {}, h('h2', { class: 'shelf-h' }, name, h('small', { class: 'num' }, String(list.length))), h('p', { class: 'dim shelf-p' }, hint), h('div', { class: 'shelf' }, list.map(book)));
+  const line = g => h('button', { type: 'button', class: 'card vid', onclick: () => openBook(g) }, picture(`/upload/api/preview?id=${encodeURIComponent(g.face)}`),
+    h('div', {}, h('h3', {}, title(g.base)), h('p', { class: 'dim num' }, g.left === g.total ? `${plural(g.total, 'version')}, never posted` : `${g.left} of ${g.total} versions left`),
+      h('div', { class: 'chips' }, h('span', { class: 'chip num' }, `Added ${dayOnly.format(g.uploaded)}`), g.path.length > top && h('span', { class: 'chip' }, g.path.at(-1).name))), icon('next'));
   $('shelf').replaceChildren(...[
     !l.length && h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty'), h('p', {}, 'Every video in Drive is on Instagram or in its queue.')),
     l.length > 0 && !hit.length && h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing in the bank called “${query}”`)),
-    row('Never posted', 'No version of these is on Instagram', hit.filter(g => g.left === g.total)),
-    row('Versions left', 'Some versions are out, these still have spare ones', hit.filter(g => g.left < g.total)),
+    hit.length > 0 && h('div', { class: 'rows' }, hit.map(line)),
   ].filter(Boolean));
 }
 
@@ -797,6 +793,13 @@ const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); r
 let homeFresh = false, shownTotal = null; // homeFresh: the list comes in one by one after you chose something, not on every refresh
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function goDay(day, top = true) { homeFresh = true; homeShow.day = day === toInput(Date.now()).slice(0, 10) ? '' : day; homeShow.month = ''; renderHome(); if (top) scrollTo(0, 0); }
+/** A tap on a day shows its videos underneath; when they are out of sight, the page moves to them. */
+function pickDay(d) {
+  goDay(d, false);
+  const list = $('day-list');
+  if (!folded && list.getBoundingClientRect().top > innerHeight * .6) list.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+}
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 /** The calendar button at the top: Home, on today. */
 function openCalendar() { showTab('home'); route(); goDay(toInput(Date.now()).slice(0, 10)); }
 
@@ -819,10 +822,10 @@ function stackOf(posts) {
   const l = [...faces.values()];
   return l.length > 0 && h('span', { class: `stack${l.length > 1 ? ' n2' : ''}${l.length > 2 ? ' more' : ''}` }, l.slice(0, 2).map(p => picture(thumbUrl(p.thumb))));
 }
-let folded = localStorage.getItem('fold') === '1', homeDays = new Map(), pop = null;
+let folded = localStorage.getItem('fold') !== '0', homeDays = new Map(), pop = null;
 /** Folded, the calendar is the week of the chosen day. */
 function setFold(on) {
-  folded = on; localStorage.setItem('fold', on ? '1' : '');
+  folded = on; localStorage.setItem('fold', on ? '1' : '0');
   if (on && homeShow.month) { homeShow.month = ''; return renderHome(); }
   const wall = $('home').querySelector('.wall');
   wall.classList.toggle('folded', on);
@@ -843,16 +846,31 @@ function calendar(posts, { day, today, first }) {
     const g = days.get(d) ?? [], fresh = g.filter(p => kindOf(p) === 'new').length, stack = stackOf(g);
     return h('button', { type: 'button', class: [d.slice(0, 7) !== month && 'other', d === today && 'today', stack && 'has'].filter(Boolean).join(' '), disabled: d < first, 'data-day': d,
       'aria-pressed': String(d === day), 'aria-label': `${dayOnly.format(Date.parse(`${d}T12:00Z`))}, ${g.length ? `${plural(g.length, 'post')}${fresh ? `, ${fresh} new` : ''}` : d < first ? 'past' : 'nothing planned'}`,
-      onclick: () => { goDay(d, false); openPop(d); } }, stack, h('span', { class: 'num' }, String(Number(d.slice(8)))));
+      onclick: () => pickDay(d) }, stack, h('span', { class: 'num' }, String(Number(d.slice(8)))));
   };
   const at = Math.floor((Date.parse(`${day}T12:00Z`) - Date.parse(`${start}T12:00Z`)) / (7 * 86_400_000)), cur = at >= 0 && at < weeks ? at : 0;
-  const rows = Array.from({ length: weeks }, (_, w) => h('div', { class: `wk${w === cur ? ' cur' : ''}`, inert: folded && w !== cur }, h('div', {}, Array.from({ length: 7 }, (_, i) => cell(addDays(start, w * 7 + i))))));
+  const rows = Array.from({ length: weeks }, (_, w) => h('div', { class: 'wk' }, h('div', {}, Array.from({ length: 7 }, (_, i) => cell(addDays(start, w * 7 + i))))));
+  // One week in a line, the chosen day in the middle: its covers, its date, and how many posts it has
+  const tile = d => {
+    const g = days.get(d) ?? [], stack = stackOf(g);
+    return h('button', { type: 'button', class: [d === today && 'today', stack && 'has'].filter(Boolean).join(' '), disabled: d < first, 'data-day': d, 'aria-pressed': String(d === day),
+      'aria-label': `${dayOnly.format(Date.parse(`${d}T12:00Z`))}, ${g.length ? plural(g.length, 'post') : d < first ? 'past' : 'nothing planned'}`, onclick: () => pickDay(d) },
+    h('span', { class: 'in' }, h('small', {}, d === today ? 'Today' : weekday.format(Date.parse(`${d}T12:00Z`))), h('span', { class: 'cell' }, stack, h('span', { class: 'num' }, String(Number(d.slice(8))))),
+      h('b', { class: 'num' }, g.length ? String(g.length) : '·')));
+  };
+  const grab = h('button', { type: 'button', class: 'grab', 'aria-expanded': String(!folded), 'aria-label': folded ? 'Show the whole month' : 'Show one week', onclick: () => { if (!pulled) setFold(!folded); } }, h('i'));
   const wall = h('div', { class: `wall${folded ? ' folded' : ''}` }, h('div', { class: 'rings', 'aria-hidden': 'true' }, Array.from({ length: 12 }, () => h('i'))),
     h('div', { class: 'sheet' }, h('div', { class: 'month' }, h('h2', { 'aria-live': 'polite' }, monthName.format(Date.parse(`${month}-01`)), h('span', {}, ` ${month.slice(0, 4)}`)),
       (homeShow.day || month !== today.slice(0, 7)) && h('button', { type: 'button', class: 'now', onclick: () => goDay(today, false) }, 'Today'),
       arrow(-1, folded ? 'Week before' : 'Month before', folded ? day <= first : month <= first.slice(0, 7)), arrow(1, folded ? 'Week after' : 'Month after', folded ? day >= lastDay : month >= last)),
-    h('div', { class: 'week', 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(t => h('span', {}, t))), h('div', { class: 'dates' }, rows),
-    h('button', { type: 'button', class: 'grab', 'aria-expanded': String(!folded), 'aria-label': folded ? 'Show the whole month' : 'Show one week', onclick: () => setFold(!folded) }, h('i'))));
+    h('div', { class: 'fold-w', inert: !folded }, h('div', { class: 'weekline' }, Array.from({ length: 7 }, (_, i) => tile(addDays(day, i - 3))))),
+    h('div', { class: 'fold-m', inert: folded }, h('div', {}, h('div', { class: 'week', 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(t => h('span', {}, t))), h('div', { class: 'dates' }, rows))),
+    grab));
+  // The handle: a tap, or pull it down for the month and push it up for the week
+  let y0 = null, pulled = false;
+  grab.addEventListener('pointerdown', e => { y0 = e.clientY; pulled = false; try { grab.setPointerCapture(e.pointerId); } catch { /* A tap still works */ } });
+  grab.addEventListener('pointermove', e => { if (y0 === null || pulled || Math.abs(e.clientY - y0) < 14) return; pulled = true; if ((e.clientY > y0) === folded) setFold(!folded); });
+  for (const type of ['pointerup', 'pointercancel']) grab.addEventListener(type, () => { y0 = null; });
   wall.addEventListener('touchstart', e => { x = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
   wall.addEventListener('touchend', e => { // A swipe turns the page too
     if (!x) return;
@@ -964,13 +982,12 @@ function renderHome() {
         h('div', { class: 'acts' }, h('button', { class: 'btn small primary', onclick: () => retry(p) }, 'Try again'),
           h('button', { class: 'btn small', onclick: () => { hidden.add(`${p.id} ${p.due_at}`); localStorage.setItem('dismissed', JSON.stringify([...hidden].slice(-200))); renderHome(); } }, 'Dismiss'))))))),
     h('div', { class: 'planner' }, h('div', { class: 'left' },
-    h('div', { class: 'total' }, h('b', { class: 'num' }, String(ofDay.length)), h('p', { class: 'dim num' }, [`${ofDay.length === 1 ? 'post' : 'posts'} ${where}`, ofDay.length > 0 && !kind && [freshOnDay > 0 && `${freshOnDay} new`, againOnDay > 0 && plural(againOnDay, 'repost')].filter(Boolean).join(', ')].filter(Boolean).join(' · '))),
     calendar(shown, { day, today, first }),
     h('div', { class: 'filters' },
       h('div', { class: 'seg', 'data-filter': 'platform', role: 'group', 'aria-label': 'Platform' }, pick('platform', '', 'All'), Object.keys(PLATFORM).map(p => pick('platform', p, PLATFORM[p]))),
       h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k)))))),
     h('div', { class: 'right' },
-    h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub' }, dayName(day, today)), list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
+    h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub dayline' }, dayName(day, today), h('span', { class: 'dim num' }, [plural(ofDay.length, 'post'), ofDay.length > 0 && !kind && [freshOnDay > 0 && `${freshOnDay} new`, againOnDay > 0 && plural(againOnDay, 'repost')].filter(Boolean).join(', ')].filter(Boolean).join(' · '))), list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
     later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).slice(0, 3).map(([d, posts]) => {
       const re = posts.filter(p => kindOf(p) === 'repost').length, fresh = posts.length - re;
       return h('li', {}, h('button', { type: 'button', onclick: () => goDay(d) }, h('b', {}, dayName(d, today)), h('span', { class: 'dim num' }, [fresh > 0 && `${fresh} new`, re > 0 && plural(re, 'repost')].filter(Boolean).join(', ')), icon('next')));
@@ -984,7 +1001,7 @@ function renderHome() {
   // The big number counts to its new value
   const b = $('home').querySelector('.total b'), to = ofDay.length, was = shownTotal;
   shownTotal = to;
-  if (was !== null && was !== to && !calm()) {
+  if (b && was !== null && was !== to && !calm()) {
     const t0 = performance.now(), run = t => { if (!b.isConnected) return; const k = Math.min((t - t0) / 450, 1); b.textContent = String(Math.round(was + (to - was) * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(run); };
     b.textContent = String(was); requestAnimationFrame(run);
   }

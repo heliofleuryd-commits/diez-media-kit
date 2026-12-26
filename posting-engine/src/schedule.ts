@@ -101,7 +101,14 @@ export async function bankView(run: Run) {
       groups.set(`${folder}/${base}`, g);
     }
   }
-  return { videos: [...groups.values()].filter(g => g.left > 0).sort((a, b) => b.uploaded - a.uploaded) };
+  const out = JSON.parse(await getSetting(run, 'bank_out') ?? '{}') as Record<string, number>; // Taken out by hand: already on Instagram from before Posting Studio
+  return { videos: [...groups.values()].filter(g => g.left > 0 && g.uploaded > (out[g.base] ?? 0)).sort((a, b) => b.uploaded - a.uploaded) };
+}
+/** Takes a video out of the Bank, or puts it back. A later upload under the same name shows again. */
+export async function bankOut(run: Run, base: string, back = false) {
+  const out = JSON.parse(await getSetting(run, 'bank_out') ?? '{}') as Record<string, number>;
+  if (back) delete out[base]; else out[base] = run.now;
+  await run.batch([putSetting(run, 'bank_out', JSON.stringify(out))]);
 }
 
 export async function captionView(run: Run, id: string) {
