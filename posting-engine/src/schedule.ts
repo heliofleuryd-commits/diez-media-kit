@@ -50,9 +50,11 @@ const thumbFor = (video: DriveFile, images: DriveFile[], shared: DriveFile | nul
 const ownCaption = (video: DriveFile, c: Folder) => named(c.texts, stem(video.name).trim().toLowerCase());
 
 /** A single unnumbered video counts as v1. */
-function withVersions(videos: DriveFile[]) {
+/** Football has one version of each video, so the whole file name is the video ("RONALDO DEC 2026" is not version 26). */
+const versionOf = (env: Run['env'], name: string) => isFootball(env) ? { base: stem(name).trim().toLowerCase(), version: 1 } : parseVersion(name);
+function withVersions(videos: DriveFile[], env: Run['env']) {
   return videos.map(f => {
-    const { base, version } = parseVersion(f.name);
+    const { base, version } = versionOf(env, f.name);
     return { f, base, version: version ?? (videos.length === 1 ? 1 : null) };
   }).sort((a, b) => (a.version ?? 999) - (b.version ?? 999));
 }
@@ -61,7 +63,7 @@ function withVersions(videos: DriveFile[]) {
 const uploaded = (f: DriveFile) => Date.parse(f.createdTime ?? '') || 0;
 export async function folderView(run: Run, id: string) {
   const c = await folderContents(run, id);
-  const videos = withVersions(c.videos);
+  const videos = withVersions(c.videos, run.env);
   const prefix = isDry(run.env) ? 'dry:' : '';
   const used = videos.length ? await run.all<{ video_md5: string; status: string; due_at: number; published_at: number | null }>(
     `SELECT video_md5, status, due_at, published_at FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}
@@ -88,12 +90,14 @@ export async function folderView(run: Run, id: string) {
 
 /** The Bank: every video under the Drive folder with versions that are not on Instagram, posted or queued. Newest first. */
 export async function bankView(run: Run) {
-  const all = await videosBelow(run, await rootPath(run));
+  const root = await rootPath(run), below = await videosBelow(run, root);
+  // Football keeps project files in subfolders: only what is in the folder itself is a video to post
+  const all = isFootball(run.env) ? below.filter(v => v.path.at(-1)!.id === root.at(-1)!.id) : below;
   const on = new Set((await run.all<{ video_md5: string }>(`SELECT video_md5 FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}`, isDry(run.env) ? 1 : 0)).map(p => p.video_md5));
   const groups = new Map<string, { base: string; path: { id: string; name: string }[]; face: string; total: number; left: number; uploaded: number }>();
   for (const folder of new Set(all.map(v => v.path.at(-1)!.id))) {
     const here = all.filter(v => v.path.at(-1)!.id === folder);
-    for (const { f, base, version } of withVersions(here.map(v => v.f))) {
+    for (const { f, base, version } of withVersions(here.map(v => v.f), run.env)) {
       const g = groups.get(`${folder}/${base}`) ?? { base, path: here[0].path, face: '', total: 0, left: 0, uploaded: 0 };
       const free = !on.has(f.md5Checksum ?? '');
       g.total++; g.uploaded = Math.max(g.uploaded, uploaded(f));
@@ -151,7 +155,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   const c = await folderContents(run, folderId);
   const name = await folderName(run, folderId);
-  const all = withVersions(c.videos);
+  const all = withVersions(c.videos, run.env);
   const picked = all.filter(v => items.some(i => i.fileId === v.f.id));
   if (picked.length !== new Set(items.map(i => i.fileId)).size) throw new UserError('Some ticked files are no longer in this folder. Reload it.');
 
@@ -328,7 +332,7 @@ export async function toYoutube(run: Run, id: string) {
     await run.batch([
       run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
         VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), p.batch_id, p.version, p.file_name,
-        `${dry ? 'dry:' : ''}yt:${p.folder_id}:${parseVersion(p.file_name).base}`, p.video_md5, p.video_asset_id, p.thumb_asset_id, run.now, dry, run.now, p.caption),
+        `${dry ? 'dry:' : ''}yt:${p.folder_id}:${versionOf(run.env, p.file_name).base}`, p.video_md5, p.video_asset_id, p.thumb_asset_id, run.now, dry, run.now, p.caption),
       run.stmt("UPDATE assets SET status = 'pending', attempts = 0, error = NULL WHERE id IN (?, ?) AND status IN ('failed', 'deleted')", p.video_asset_id, p.thumb_asset_id),
     ]);
   } catch (e) {
@@ -365,7 +369,7 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
     try { at = parseSpain(String(i.at)); } catch (e) { bad((e as Error).message); }
     if (at && at < run.now + LEAD) bad('the time must be at least 15 minutes from now, so the video can be prepared.');
     if (at > run.now + 180 * DAY) bad('the time is more than 6 months away.');
-    const { base } = parseVersion(f.name), file = ownCaption(f, c) ?? captionOf(c, base);
+    const { base } = versionOf(run.env, f.name), file = ownCaption(f, c) ?? captionOf(c, base);
     const caption = (typeof i.caption === 'string' ? i.caption.replace(/\r\n?/g, '\n').trim() : '') || (file ? await readCaption(run, file) : '');
     if (!caption) bad('no caption.'); else checkCaption(caption).forEach(bad);
     // The first line is the title. The same one twice looks like spam
@@ -403,7 +407,7 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
     let cover = video; // See hasThumb()
     if (p.thumb) { cover = covers.get(p.thumb.id) ?? asset(p.thumb, 'thumb'); covers.set(p.thumb.id, cover); }
     stmts.push(run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
-      VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), batchId, parseVersion(p.f.name).version, p.f.name,
+      VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), batchId, versionOf(run.env, p.f.name).version, p.f.name,
       `${prefix}yt:${folderId}:${stem(p.f.name).trim().toLowerCase()}`, p.f.md5Checksum, video, cover, p.at, dry ? 1 : 0, run.now, p.caption));
   }
   try { await run.batch(stmts); }
