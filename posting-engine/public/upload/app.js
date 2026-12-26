@@ -107,7 +107,7 @@ const TABS = ['home', 'reels', 'ideas', 'stats'], PANELS = { home: 'home', reels
 const phone = matchMedia('(max-width: 680px)');
 const here = () => { const [name, arg] = location.hash.slice(1).split('='); return { name: PANELS[name] || (name === 'video' && arg) ? name : phone.matches || inApp ? 'home' : 'reels', arg }; };
 const scrolls = {};
-let at = '', from = 'home'; // from: the tab a video was opened from
+let at = '', from = 'home', arriving = 0, lastMove = 0; // from: the tab a video was opened from
 function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
@@ -126,17 +126,18 @@ function route() {
   document.body.classList.toggle('step2', step2);
   if (name === 'video') renderVideo(arg);
   if (name === 'log') seenNews();
-  if (name === 'ideas' && moved) loadIdeas();
-  if (name === 'stats' && moved) loadStats();
-  if (name === 'reels' && moved) loadBank();
+  // What a tab has to fetch or draw waits a moment, so the bar moves first, and a tab you only pass through does no work
+  clearTimeout(arriving);
+  if (moved) arriving = setTimeout(() => { const now = here().name; if (now !== name) return; if (name === 'ideas') loadIdeas(); if (name === 'stats') loadStats(); if (name === 'reels') loadBank(); }, 140);
   bar.classList.remove('away'); movePill();
   renderJump();
   if (moved) {
     at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0);
     lastY = Math.max(scrollY, 0); quiet = performance.now() + 500;
     const el = $(name === 'video' ? 'video' : PANELS[name]); // The page comes in from the side you moved to
-    el.classList.remove('in-l', 'in-r', 'in-up'); void el.offsetWidth;
-    el.classList.add(was < 0 || to < 0 || was === to ? 'in-up' : to > was ? 'in-r' : 'in-l');
+    el.classList.remove('in-l', 'in-r', 'in-up');
+    const quick = performance.now() - lastMove < 450; lastMove = performance.now(); // Swapping fast: the pages just change, nothing slides
+    if (!quick) { void el.offsetWidth; el.classList.add(was < 0 || to < 0 || was === to ? 'in-up' : to > was ? 'in-r' : 'in-l'); }
   }
 }
 addEventListener('hashchange', route);
