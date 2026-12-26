@@ -855,8 +855,7 @@ function calendar(posts, { day, today, first }) {
     const g = days.get(d) ?? [], stack = stackOf(g);
     return h('button', { type: 'button', class: [d === today && 'today', stack && 'has'].filter(Boolean).join(' '), disabled: d < first, 'data-day': d, 'aria-pressed': String(d === day),
       'aria-label': `${dayOnly.format(Date.parse(`${d}T12:00Z`))}, ${g.length ? plural(g.length, 'post') : d < first ? 'past' : 'nothing planned'}`, onclick: () => pickDay(d) },
-    h('span', { class: 'in' }, h('small', {}, d === today ? 'Today' : weekday.format(Date.parse(`${d}T12:00Z`))), h('span', { class: 'cell' }, stack, h('span', { class: 'num' }, String(Number(d.slice(8))))),
-      h('b', { class: 'num' }, g.length ? String(g.length) : '·')));
+    h('span', { class: 'in' }, h('small', { class: 'num' }, String(Number(d.slice(8)))), h('span', { class: 'cell' }, stack, h('span', { class: 'num' }, g.length ? String(g.length) : '·'))));
   };
   const grab = h('button', { type: 'button', class: 'grab', 'aria-expanded': String(!folded), 'aria-label': folded ? 'Show the whole month' : 'Show one week', onclick: () => { if (!pulled) setFold(!folded); } }, h('i'));
   const wall = h('div', { class: `wall${folded ? ' folded' : ''}` }, h('div', { class: 'rings', 'aria-hidden': 'true' }, Array.from({ length: 12 }, () => h('i'))),
