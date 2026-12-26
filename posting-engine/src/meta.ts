@@ -72,6 +72,13 @@ export async function pageToken(run: Run): Promise<string> {
   return page.token;
 }
 
+/** Every Page the token can post to, with its Instagram account. No secrets in the answer. */
+export async function metaPages(run: Run) {
+  const j = await graphGet<{ data?: { id: string; name?: string; instagram_business_account?: { id: string; username?: string } }[] }>(
+    run, userToken(run), 'me/accounts', { fields: 'id,name,instagram_business_account{id,username}', limit: '100' });
+  return { pages: (j.data ?? []).map(p => ({ id: p.id, name: p.name ?? '', instagram: p.instagram_business_account ?? null })) };
+}
+
 /** Confirms the token works and that the Page's linked Instagram account is the expected one. */
 export async function verifyAccounts(run: Run) {
   const { env } = run;

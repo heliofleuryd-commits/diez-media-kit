@@ -1,4 +1,4 @@
-import { getSetting, putSetting, type Env, type Run } from './env.ts';
+import { getSetting, home, isFootball, putSetting, type Env, type Run } from './env.ts';
 import { decrypt, encrypt, randomToken, safeEqual, sign } from './crypto.ts';
 import { probe, type VideoInfo } from './mp4.ts';
 
@@ -30,12 +30,15 @@ export async function askToken(run: Run, params: Record<string, string>): Promis
   return { status: res.status, j: await res.json<TokenAnswer>().catch(() => ({})) };
 }
 
+/** The football folder is in the same Drive as gaming, so football uses gaming's Drive sign-in until it gets its own. */
+export const driveSetting = async (run: Run, key: string) => await getSetting(run, key) ?? (run.env.HOME ? getSetting(home(run), key) : null);
+
 // ---- Sign-in ----
 export async function connectUrl(run: Run) {
   const { env } = run;
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) throw new DriveError('Add the GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET secrets first (see SETUP.md).');
   if (!env.WORKER_URL) throw new DriveError('WORKER_URL is not set in wrangler.jsonc.');
-  const state = randomToken();
+  const state = `${isFootball(env) ? 'ball-' : ''}${randomToken()}`;
   await run.batch([putSetting(run, 'google_state', `${state}.${Date.now() + 10 * 60_000}`)]);
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID, redirect_uri: googleCallback(env), response_type: 'code',
@@ -61,7 +64,7 @@ export async function finishConnect(run: Run, code: string, state: string) {
 
 async function accessToken(run: Run): Promise<string> {
   const { env } = run;
-  const boxed = env.GOOGLE_REFRESH_TOKEN ? null : await getSetting(run, 'google_refresh');
+  const boxed = env.GOOGLE_REFRESH_TOKEN ? null : await driveSetting(run, 'google_refresh');
   const key = boxed ?? env.GOOGLE_REFRESH_TOKEN;
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !key) throw new DriveError('Google Drive is not connected.', true);
   if (cached && cached.for === key && cached.until > Date.now()) return cached.token;
@@ -206,7 +209,7 @@ export async function watchVideo(run: Run, id: string) {
   const keys: number[] = [];
   await inspect(run, f, keys);
   const key = `${f.id}.${f.size}.${run.now + 3 * 3_600_000}`;
-  return { url: `${run.env.WORKER_URL}/watch/${key}.${await sign(run.env.GOOGLE_CLIENT_SECRET!, `watch:${key}`)}`, keys };
+  return { url: `${run.env.WORKER_URL}/watch/${isFootball(run.env) ? 'ball/' : ''}${key}.${await sign(run.env.GOOGLE_CLIENT_SECRET!, `watch:${key}`)}`, keys };
 }
 const PIECE = 3_000_000; // Jumping through a video only needs a little around each spot
 export async function watch(req: Request, run: Run, path: string): Promise<Response> {

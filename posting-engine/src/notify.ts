@@ -1,5 +1,5 @@
 // What Diez hears about on the phone: one message when all of a video's posts are out, and what goes wrong. The rest only goes in the Updates list.
-import { DAY, FB_DELAY, HOUR, Lock, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
+import { DAY, FB_DELAY, HOUR, Lock, MIN, getSetting, home, isDry, putSetting, type PostRow, type Run } from './env.ts';
 import { UserError } from './schedule.ts';
 import { goodDevice, push, pushKeys, type Device } from './push.ts';
 import { stem } from './rules.ts';
@@ -129,23 +129,26 @@ export async function notifyLane(run: Run) {
 
 async function deliver(run: Run) {
   if (!await run.first('SELECT 1 FROM notices WHERE sent_at IS NULL AND at > ?', run.now - 2 * HOUR)) return;
-  const devices = await run.all<Device>('SELECT endpoint, p256dh, auth FROM devices ORDER BY created_at DESC LIMIT ?', MAX_DEVICES);
+  const phones = home(run); // Football tells the same phones
+  const devices = await phones.all<Device>('SELECT endpoint, p256dh, auth FROM devices ORDER BY created_at DESC LIMIT ?', MAX_DEVICES);
   // Claimed before sending: two runs at once never send the same one. Problems go first.
   const todo = await run.all<{ id: number; kind: string; title: string; body: string; batch_id: string | null; tries: number }>(
     `UPDATE notices SET sent_at = ?1 WHERE id IN (SELECT id FROM notices WHERE sent_at IS NULL AND at > ?2 ORDER BY kind <> 'bad', id LIMIT ?3)
      RETURNING id, kind, title, body, batch_id, tries`, run.now, run.now - 2 * HOUR, devices.length ? Math.floor(MAX_PUSHES / devices.length) : 50);
   if (!devices.length || !todo.length) return;
-  const keys = await pushKeys(run), after: D1PreparedStatement[] = [];
+  const keys = await pushKeys(phones), after: D1PreparedStatement[] = [], seen: D1PreparedStatement[] = [];
+  const ball = run.env.SPACE === 'football';
   for (const n of todo.sort((a, b) => a.id - b.id)) {
-    const message = { kind: n.kind, title: n.title, body: n.body, url: n.batch_id ? `/upload#video=${n.batch_id}` : '/upload#home', tag: n.kind === 'live' ? `live-${n.batch_id}` : `n${n.id}` };
+    const message = { kind: n.kind, title: ball ? `⚽ ${n.title}` : n.title, body: n.body, url: n.batch_id && !ball ? `/upload#video=${n.batch_id}` : '/upload#home', tag: n.kind === 'live' ? `live-${n.batch_id}` : `n${n.id}` };
     const sent = await Promise.all(devices.map(d => push(run, keys, d, message)));
-    sent.forEach((r, i) => after.push(r.state === 'gone' ? run.stmt('DELETE FROM devices WHERE endpoint = ?', devices[i].endpoint)
-      : r.state === 'ok' ? run.stmt('UPDATE devices SET last_ok = ?, error = NULL WHERE endpoint = ?', run.now, devices[i].endpoint)
-      : run.stmt('UPDATE devices SET error = ? WHERE endpoint = ?', r.error!.slice(0, 300), devices[i].endpoint)));
+    sent.forEach((r, i) => seen.push(r.state === 'gone' ? phones.stmt('DELETE FROM devices WHERE endpoint = ?', devices[i].endpoint)
+      : r.state === 'ok' ? phones.stmt('UPDATE devices SET last_ok = ?, error = NULL WHERE endpoint = ?', run.now, devices[i].endpoint)
+      : phones.stmt('UPDATE devices SET error = ? WHERE endpoint = ?', r.error!.slice(0, 300), devices[i].endpoint)));
     if (sent.some(r => r.state === 'failed')) console.error('push:', sent.find(r => r.error)!.error);
     if (sent.every(r => r.state === 'failed') && n.tries < 4) after.push(run.stmt('UPDATE notices SET sent_at = NULL, tries = tries + 1 WHERE id = ?', n.id));
   }
-  await run.batch(after);
+  if (after.length) await run.batch(after);
+  await phones.batch(seen);
 }
 
 /** Something small, said once and not kept in the list. */

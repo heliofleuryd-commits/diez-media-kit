@@ -51,6 +51,29 @@ describe('posting engine', () => {
     assert.equal((await w.call('root')).data.path.at(-1).id, gta);
   });
 
+  test('football: its own queue and folder, Instagram only until YouTube is connected, and gaming never sees it', async () => {
+    const ball = { cookie: 'admin_token=good.admin.token; diez_space=football' };
+    const folder = f.folder('DiezBall', 'root'), at = slot();
+    const file = f.add(folder, 'MESSI.mp4', mp4({ seed: 240, seconds: 60, size: 123_456 }));
+    f.add(folder, 'MESSI.jpg', new Uint8Array(5000).fill(9), 'image/jpeg');
+    f.add(folder, 'MESSI.txt', 'Why Messi cried\n\n#football', 'text/plain');
+    const st = (await w.call('state', undefined, ball)).data;
+    assert.equal(st.space, 'football'); assert.equal(st.posts.length, 0); assert.equal(st.youtube.wanted, 'Diez Ball');
+    assert.equal((await w.call('root', undefined, ball)).data.path.at(-1).name, 'DiezBall');
+    const r = await w.call('schedule', { folderId: folder, items: [{ fileId: file.id }], startAt: toSpain(at), gapMinutes: 1 }, { ...ball, 'X-Diez': '1' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.match(r.data.facebook, /football goes to Instagram and YouTube/);
+    assert.ok(!(await w.call('state')).data.posts.some((p: any) => p.file_name === 'MESSI.mp4'), 'gaming does not see the football post');
+    for (let t = at - 95 * MIN; t <= at + 5 * MIN; t += MIN) await w.tick(t); // Gaming's run leaves it alone
+    assert.equal(f.media.filter(m => m.caption.startsWith('Why Messi cried')).length, 0);
+    for (let t = at - 95 * MIN; t <= at + 5 * MIN; t += MIN) await w.tick(t, true);
+    const live = f.media.filter(m => m.caption.startsWith('Why Messi cried'));
+    assert.equal(live.length, 1, w.log().slice(-2000));
+    assert.match(f.containers.get(live[0].container)!.params.video_url, /\/media\/ball\//);
+    const after = (await w.call('state', undefined, ball)).data.posts;
+    assert.deepEqual(after.map((p: any) => `${p.platform}:${p.status}`), ['instagram:posted']);
+  });
+
   test('blocks bad folders and bad videos with a clear reason', async () => {
     const at = slot();
     const why = async (v: V) => { const r = await plan(v, at); assert.equal(r.status, 400); return r.data.problems.join(' '); };

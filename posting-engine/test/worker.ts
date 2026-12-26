@@ -18,10 +18,13 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
   const dir = mkdtempSync(join(tmpdir(), 'diez-engine-'));
   const mig = spawnSync(process.execPath, [wrangler, 'd1', 'migrations', 'apply', 'diez-posting', '--local', '--persist-to', dir], { cwd: root, env, encoding: 'utf8' });
   if (mig.status !== 0) throw new Error(`migration failed: ${mig.stdout}${mig.stderr}`);
+  const mig2 = spawnSync(process.execPath, [wrangler, 'd1', 'migrations', 'apply', 'diez-posting-football', '--local', '--persist-to', dir], { cwd: root, env, encoding: 'utf8' });
+  if (mig2.status !== 0) throw new Error(`football migration failed: ${mig2.stdout}${mig2.stderr}`);
   const port = fixedPort ?? await freePort(), url = `http://localhost:${port}`;
   const all = {
     DRY_RUN: 'false', WORKER_URL: url, SITE_URL: fakes.url, FB_PAGE_ID: 'PAGE', IG_USER_ID: 'IGUSER', YT_CHANNEL_ID: 'YTGAMING', YT_CHANNEL_NAME: 'DIEZ', UPLOAD_PASSWORD: PASSWORD, META_TOKEN: 'system-token',
     GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csecret', GOOGLE_REFRESH_TOKEN: 'r',
+    FOOTBALL_FB_PAGE_ID: 'PAGE', FOOTBALL_IG_USER_ID: 'IGUSER', FOOTBALL_GOOGLE_REFRESH_TOKEN: 'r', FOOTBALL_DRIVE_ROOT_PATH: 'DiezBall', FOOTBALL_YT_CHANNEL_ID: 'YTBALL', FOOTBALL_YT_CHANNEL_NAME: 'Diez Ball',
     GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, OEMBED_BASE: `${fakes.url}/oembed`, PUSH_BASE: `${fakes.url}/push/`, ...vars,
   };
   let log = '';
@@ -47,9 +50,9 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
     /** The raw answer, for pictures. */
     fetch: (path: string) => fetch(`${url}/upload/api/${path}`, { headers: { cookie } }),
     /** Runs the cron as if it were this moment. */
-    async tick(at: number) {
+    async tick(at: number, football = false) {
       fakes.now = at;
-      const r = await fetch(`${url}/cdn-cgi/local/scheduled?time=${at}&cron=*+*+*+*+*`);
+      const r = await fetch(`${url}/cdn-cgi/local/scheduled?time=${at}&cron=${football ? encodeURIComponent('*/2 * * * *') : '*+*+*+*+*'}`);
       const text = await r.text();
       if (!r.ok || !/ok/i.test(text)) throw new Error(`cron failed: ${r.status} ${text}\n${log.slice(-3000)}`);
     },

@@ -109,24 +109,16 @@ const here = () => { const [name, arg] = location.hash.slice(1).split('='); retu
 const scrolls = {};
 let at = '', from = 'home', arriving = 0, lastMove = 0; // from: the tab a video was opened from
 function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
-// Gaming and football are two sides of the same app: same tabs, their own folder and accounts. Football has nothing connected yet.
-let space = localStorage.getItem('space') === 'football' ? 'football' : 'gaming';
-const FOOTBALL = {
-  home: ['Football isn\'t connected yet', 'It will work like gaming: its own Drive folder, its own accounts, the same calendar.'],
-  reels: ['No football Bank yet', 'Football videos that aren\'t on Instagram yet will be listed here.'],
-  ideas: ['No football ideas yet', 'Videos you send in for football will land here, apart from the gaming ones.'],
-  stats: ['No football numbers yet', 'Views and best versions show here once football posts go out.'],
-};
+// Gaming and football are two sides of the same app: same tabs, their own folder, queue and accounts.
+// The cookie tells the server which side every request, picture and sign-in link belongs to.
+const space = localStorage.getItem('space') === 'football' ? 'football' : 'gaming';
+document.cookie = `diez_space=${space}; path=/upload; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
 function renderSpace() {
   document.body.classList.toggle('football', space === 'football');
   for (const s of ['gaming', 'football']) $(`space-${s}`).setAttribute('aria-pressed', String(s === space));
-  if (space !== 'football') return $('football').replaceChildren();
-  const tab = here().name, [title, text] = FOOTBALL[tab === 'video' || tab === 'log' ? 'home' : tab] ?? FOOTBALL.home;
-  const need = [['Drive folder', 'Where the football videos are'], ['Instagram and Facebook', 'The football page and its Instagram'], ['YouTube', 'The football channel']];
-  $('football').replaceChildren(h('div', { class: 'card calmcard' }, h('span', { class: 'ball', 'aria-hidden': 'true' }, '⚽'), h('h2', {}, title), h('p', { class: 'dim' }, text)),
-    ...(tab === 'home' ? [h('h2', { class: 'sub' }, 'To connect'), h('div', { class: 'card needs' }, need.map(([name, what]) => h('div', {}, h('b', {}, name), h('span', { class: 'dim' }, what), h('span', { class: 'chip' }, 'Not connected'))))] : []));
 }
-function setSpace(s) { if (s === space) return; space = s; localStorage.setItem('space', s); renderSpace(); scrollTo(0, 0); }
+/** Everything on the page belongs to one side, so the other side is a fresh start. */
+function setSpace(s) { if (s === space) return; localStorage.setItem('space', s); location.hash = '#home'; location.reload(); }
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
   const key = `${name}=${arg ?? ''}`, moved = key !== at, was = TABS.indexOf(at.split('=')[0]), to = TABS.indexOf(name);
@@ -226,15 +218,16 @@ let meta = null; // { page, instagram }, { error }, or null while checking
 let drive = null; // { at } when the last read worked, or { error }
 
 function connections() {
-  const m = !state ? null : !state.meta ? { error: 'Not connected yet. The Meta access key has not been added.' } : meta;
+  const ball = space === 'football';
+  const m = !state ? null : !state.meta ? { error: ball ? 'Not connected yet. The football Instagram (@diezballl) has to be added to the Meta access key.' : 'Not connected yet. The Meta access key has not been added.' } : meta;
   const d = state && !state.drive ? { error: 'Not connected yet.' } : drive;
   return [
     ['Google Drive', d && (d.error ? { on: false, text: d.error } : { on: true, text: `Connected. Last read ${when(d.at)}.` })],
     ['Instagram', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected as @${m.instagram}. ${m.views ? 'Views are tracked.' : 'The Meta key can\'t read views yet, so likes and comments decide which version is the best.'}` })],
-    ['Facebook', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected to the ${m.page} Page.` })],
+    ...(ball ? [] : [['Facebook', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected to the ${m.page} Page.` })]]),
     ['YouTube', state && (state.youtube.error ? { on: false, text: state.youtube.error }
       : !state.youtube.channel ? { on: false, text: `Not connected yet. Sign in and pick ${state.youtube.wanted}.` }
-      : { on: true, text: `Connected to ${state.youtube.channel}. ${state.youtube.auto ? 'The best version of each new video goes there too.' : 'Automatic posting is off.'}` })],
+      : { on: true, text: `Connected to ${state.youtube.channel}. ${state.youtube.auto ? (ball ? 'Each new video goes there too, right after Instagram.' : 'The best version of each new video goes there too.') : 'Automatic posting is off.'}` })],
   ];
 }
 const dot = c => h('span', { class: `dot ${!c ? '' : c.on ? 'on' : 'off'}` });
@@ -699,10 +692,11 @@ function postRow(p) {
 
 let lastState = '', stale = '';
 /** The last good answer, kept on this device: shown while the server can't be reached or the database rests. */
-const savedState = () => { try { return JSON.parse(localStorage.getItem('state') ?? 'null'); } catch { return null; } };
+const STATE_KEY = space === 'football' ? 'state-football' : 'state';
+const savedState = () => { try { return JSON.parse(localStorage.getItem(STATE_KEY) ?? 'null'); } catch { return null; } };
 async function refresh() {
   let s;
-  try { s = await api('state'); stale = ''; try { localStorage.setItem('state', JSON.stringify(s)); } catch { /* Full: it just isn't kept */ } }
+  try { s = await api('state'); stale = ''; try { localStorage.setItem(STATE_KEY, JSON.stringify(s)); } catch { /* Full: it just isn't kept */ } }
   catch (err) {
     if (!$('login').hidden) throw err;
     s = state ?? savedState();

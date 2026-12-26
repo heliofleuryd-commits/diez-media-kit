@@ -12,6 +12,18 @@ export interface Env {
   /** The only YouTube channel that may be connected, and its name for messages. */
   YT_CHANNEL_ID: string;
   YT_CHANNEL_NAME: string;
+  // Football: the same app with its own database and accounts (see spaceEnv)
+  DB_FOOTBALL?: D1Database;
+  FOOTBALL_FB_PAGE_ID?: string;
+  FOOTBALL_IG_USER_ID?: string;
+  FOOTBALL_DRIVE_ROOT_PATH?: string;
+  FOOTBALL_YT_CHANNEL_ID?: string;
+  FOOTBALL_YT_CHANNEL_NAME?: string;
+  FOOTBALL_META_TOKEN?: string;
+  FOOTBALL_GOOGLE_REFRESH_TOKEN?: string;
+  /** Set by spaceEnv: which side this is, and the gaming side, where the phones and the login are kept. */
+  SPACE?: Space;
+  HOME?: Env;
   // Secrets
   UPLOAD_PASSWORD?: string;
   META_TOKEN?: string;
@@ -28,6 +40,25 @@ export interface Env {
   PUSH_BASE?: string;
   OEMBED_BASE?: string;
 }
+
+export type Space = 'gaming' | 'football';
+/** Gaming's cron line. Football runs on the two others (even and odd minutes, as Cloudflare merges two lines that mean the same), so it has its own free allowance each minute. */
+export const GAMING_CRON = '* * * * *';
+
+/** Everything reads run.env, so the football side is the same code looking at another database and other accounts. */
+export function spaceEnv(env: Env, space: Space): Env {
+  if (space !== 'football' || !env.DB_FOOTBALL) return env;
+  return {
+    ...env, SPACE: 'football', HOME: env, DB: env.DB_FOOTBALL,
+    FB_PAGE_ID: env.FOOTBALL_FB_PAGE_ID ?? '', IG_USER_ID: env.FOOTBALL_IG_USER_ID ?? '',
+    DRIVE_ROOT_PATH: env.FOOTBALL_DRIVE_ROOT_PATH ?? 'DiezBall',
+    YT_CHANNEL_ID: env.FOOTBALL_YT_CHANNEL_ID ?? '', YT_CHANNEL_NAME: env.FOOTBALL_YT_CHANNEL_NAME ?? 'the football channel',
+    META_TOKEN: env.FOOTBALL_META_TOKEN || env.META_TOKEN, GOOGLE_REFRESH_TOKEN: env.FOOTBALL_GOOGLE_REFRESH_TOKEN,
+  };
+}
+export const isFootball = (env: Env) => env.SPACE === 'football';
+/** Football has one version of each video, so there is no best version to wait for. */
+export const winnerDelay = (env: Env) => isFootball(env) ? 0 : FB_DELAY;
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -111,6 +142,9 @@ export class Run {
     return this.stmt('INSERT INTO events (at, post_id, level, message) VALUES (?, ?, ?, ?)', this.now, postId, level, message.slice(0, 4000));
   }
 }
+
+/** The gaming side: phones, notification keys and wrong-password counts live there only. */
+export const home = (run: Run) => run.env.HOME ? new Run(run.env.HOME, run.now) : run;
 
 export async function getSetting(run: Run, key: string) {
   return (await run.first<{ value: string }>('SELECT value FROM settings WHERE key = ?', key))?.value ?? null;

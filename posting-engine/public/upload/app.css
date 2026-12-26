@@ -444,10 +444,9 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .space button { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .5; transition: opacity .2s, filter .2s, background .2s, transform .2s cubic-bezier(.2, .9, .3, 1.4); -webkit-tap-highlight-color: transparent; }
 .space button[aria-pressed=true] { background: #fff; filter: none; opacity: 1; box-shadow: 0 1px 3px rgb(15 15 20 / .16); transform: scale(1.04); } .space button:active { transform: scale(.9); } .space button:focus-visible { outline: 2px solid var(--accent, #6d28d9); outline-offset: 2px; }
 .top h1 { white-space: nowrap; }
-#football { display: none; } body.football #football { display: block; }
-body.football #app > .page:not(#football), body.football #app > main, body.football #banners, body.football #video, body.football .jump { display: none !important; }
+#football { display: none; }
 #football .ball { font-size: 34px; line-height: 1; } #football .calmcard { animation: rise .35s cubic-bezier(.2, .9, .3, 1) both; }
 .needs { padding: 4px 16px; } .needs > div { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); } .needs > div:last-child { border: 0; } .needs b { grid-column: 1; } .needs .dim { grid-column: 1; font-size: 13px; } .needs .chip { grid-column: 2; grid-row: 1 / 3; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 @media (max-width: 680px) { .top h1 { font-size: 18px; } .space button { width: 34px; height: 34px; } }
-body.football #conns { visibility: hidden; }
+

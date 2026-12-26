@@ -1,4 +1,4 @@
-import { DAY, type Run, type WorkRow } from '../env.ts';
+import { DAY, isFootball, type Run, type WorkRow } from '../env.ts';
 
 export interface RemoteStatus {
   /** processing: wait. ready: may be published. published: it is live. dead: unusable, and not live. */
@@ -23,7 +23,7 @@ export interface Platform {
   find(run: Run, p: WorkRow): Promise<Published | null>;
 }
 
-export const mediaUrl = (run: Run, token: string, ext: 'mp4' | 'jpg') => `${run.env.WORKER_URL}/media/${token}.${ext}`;
+export const mediaUrl = (run: Run, token: string, ext: 'mp4' | 'jpg') => `${run.env.WORKER_URL}/media/${isFootball(run.env) ? 'ball/' : ''}${token}.${ext}`;
 
 /** Our own count of other posts in the last 24 hours, including any being published right now. */
 export async function ownCount(run: Run, p: WorkRow): Promise<number> {

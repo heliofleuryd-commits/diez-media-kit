@@ -6,7 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   // Runs every minute. Cron is always UTC; Spanish time is converted when you schedule.
-  "triggers": { "crons": ["* * * * *"] },
+  // The first line is gaming. The other two are football's own run: even and odd minutes (see GAMING_CRON in env.ts)
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -14,7 +15,9 @@
     "run_worker_first": ["/upload", "/upload/", "/upload/api/*", "/upload/oauth/*", "/media/*", "/watch/*"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "diez-posting", "database_id": "9cf4821d-9434-4391-b07d-775daad4c31a" }
+    { "binding": "DB", "database_name": "diez-posting", "database_id": "9cf4821d-9434-4391-b07d-775daad4c31a" },
+    // Football: the same tables, its own queue and sign-ins
+    { "binding": "DB_FOOTBALL", "database_name": "diez-posting-football", "database_id": "4ea34b23-18f5-4cb9-a84c-e7c75910eec8" }
   ],
   "vars": {
     // "true" = log what would be posted, call nothing at Meta. Set to "false" only when ready to go live.
@@ -30,7 +33,13 @@
     "DRIVE_ROOT_PATH": "GTA6",
     // Diez's gaming channel. Any other one (football: Diez Ball) is refused when connecting.
     "YT_CHANNEL_ID": "UCdxcmyJzU0jkjj9fiddKWVQ",
-    "YT_CHANNEL_NAME": "DIEZ (@imDiez)"
+    "YT_CHANNEL_NAME": "DIEZ (@imDiez)",
+    // Football side: Instagram @diezballl and the channel Diez Ball. The two Meta IDs are filled in once the token can see that Page.
+    "FOOTBALL_DRIVE_ROOT_PATH": "DiezBall",
+    "FOOTBALL_FB_PAGE_ID": "",
+    "FOOTBALL_IG_USER_ID": "",
+    "FOOTBALL_YT_CHANNEL_ID": "UCwmFq9YQ-y5Yb1mo_Q5q5CQ",
+    "FOOTBALL_YT_CHANNEL_NAME": "Diez Ball (@diezball)"
   },
   "version_metadata": { "binding": "VERSION" },
   "observability": { "enabled": true }

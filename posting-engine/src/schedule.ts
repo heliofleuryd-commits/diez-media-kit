@@ -1,5 +1,5 @@
-import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, putSetting, type PostRow, type Run } from './env.ts';
-import { assertId, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile, videosBelow, rootPath } from './drive.ts';
+import { FB_LIMIT, IG_LIMIT, YT_LIMIT, DAY, MIN, getSetting, isDry, isFootball, putSetting, type PostRow, type Run } from './env.ts';
+import { assertId, driveSetting, fileMeta, folderContents, folderName, inspect, readCaption, type DriveFile, videosBelow, rootPath } from './drive.ts';
 import { randomToken } from './crypto.ts';
 import { recentNotices } from './notify.ts';
 import { setCover } from './platforms/youtube.ts';
@@ -102,7 +102,7 @@ export async function bankView(run: Run) {
     }
   }
   const out = JSON.parse(await getSetting(run, 'bank_out') ?? '{}') as Record<string, number>; // Taken out by hand: already on Instagram from before Posting Studio
-  return { videos: [...groups.values()].filter(g => g.left > 0 && g.uploaded > (out[g.base] ?? 0)).sort((a, b) => b.uploaded - a.uploaded) };
+  return { videos: [...groups.values()].filter(g => g.left > 0 && g.uploaded > Math.max(out[g.base] ?? 0, out['*'] ?? 0)).sort((a, b) => b.uploaded - a.uploaded) };
 }
 /** Takes a video out of the Bank, or puts it back. A later upload under the same name shows again. */
 export async function bankOut(run: Run, base: string, back = false) {
@@ -204,7 +204,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
   // Trial reels are only a try-out on Instagram: they never go on to Facebook or YouTube
   const isTrial = (v: typeof all[number]) => items.find(x => x.fileId === v.f.id)?.trial === true, real = again ? [] : picked.filter(v => !isTrial(v));
   let fb: typeof all[number] | null = null, fbNote = '';
-  if (!real.length) fbNote = `${again ? 'reposts' : 'trial reels'} stay on Instagram`;
+  if (isFootball(env)) fbNote = 'football goes to Instagram and YouTube';
+  else if (!real.length) fbNote = `${again ? 'reposts' : 'trial reels'} stay on Instagram`;
   else if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
   else for (const v of real) {
     const bad = (await checkVideo(run, v.f)).facebook;
@@ -487,14 +488,15 @@ export async function state(run: Run) {
     await run.all<{ platform: string; n: number }>('SELECT platform, COUNT(*) AS n FROM posts WHERE dry_run = ? AND published_at > ? GROUP BY platform', dry, run.now - DAY),
     await getSetting(run, 'paused'),
     await getSetting(run, 'drive_error'),
-    env.GOOGLE_REFRESH_TOKEN ? 'secret' : await getSetting(run, 'google_refresh'),
-    env.GOOGLE_REFRESH_TOKEN ? '1' : await getSetting(run, 'google_save'),
+    env.GOOGLE_REFRESH_TOKEN ? 'secret' : await driveSetting(run, 'google_refresh'),
+    env.GOOGLE_REFRESH_TOKEN ? '1' : await driveSetting(run, 'google_save'),
   ];
   const yt = Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key IN ('youtube_channel', 'youtube_error', 'youtube_auto')")).map(s => [s.key, s.value]));
   const n = (p: string) => counts.find(c => c.platform === p)?.n ?? 0;
   return {
     now: run.now, build: env.VERSION?.id ?? '', dry: Boolean(dry), paused, driveError, posts, events, notices: await recentNotices(run),
-    drive: Boolean(google), canSave: Boolean(canSave), meta: Boolean(env.META_TOKEN),
+    space: env.SPACE ?? 'gaming', football: Boolean(env.DB_FOOTBALL ?? env.HOME),
+    drive: Boolean(google), canSave: Boolean(canSave), meta: Boolean(env.META_TOKEN && env.IG_USER_ID && env.FB_PAGE_ID),
     usage: { instagram: [n('instagram'), IG_LIMIT], facebook: [n('facebook'), FB_LIMIT], youtube: [n('youtube'), YT_LIMIT] },
     youtube: { channel: yt.youtube_channel ?? null, wanted: env.YT_CHANNEL_NAME, error: yt.youtube_error ?? null, auto: Boolean(yt.youtube_auto) },
   };

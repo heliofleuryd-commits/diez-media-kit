@@ -1,7 +1,7 @@
-import { Run, isDry, type Env } from './env.ts';
+import { GAMING_CRON, Run, home, isDry, spaceEnv, type Env } from './env.ts';
 import { safeEqual, sign } from './crypto.ts';
 import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath, saveCover, watch, watchVideo } from './drive.ts';
-import { MetaError, verifyAccounts } from './meta.ts';
+import { MetaError, metaPages, verifyAccounts } from './meta.ts';
 import { publishLane, youtubeLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
 import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/youtube.ts';
@@ -62,18 +62,18 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
   const { env } = run;
   // A custom header can't be sent from another site's form or script, so this blocks forged requests
   if (req.method === 'POST' && req.headers.get('X-Diez') !== '1') return json({ error: 'Bad request' }, 400);
-  if (path === 'login' && req.method === 'POST') return login(req, run);
+  if (path === 'login' && req.method === 'POST') return login(req, home(run));
   if (!await loggedIn(req, env)) return json({ error: 'Log in first.' }, 401);
 
   const route = `${req.method} ${path}`;
   switch (route) {
     case 'POST logout': return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
     case 'POST remember': return env.UPLOAD_PASSWORD ? json({ ok: true }, 200, { 'Set-Cookie': await session(req, env, APP_DAYS) }) : json({ ok: false });
-    case 'GET push': return json(await pushState(run));
-    case 'POST push-on': { const d = await req.json<Record<string, string>>(); await addDevice(run, d, d.name); return json({ ok: true }); }
-    case 'POST push-off': await removeDevice(run, (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
-    case 'POST push-test': await testPush(run, (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
-    case 'POST push-live': await setLive(run, (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
+    case 'GET push': return json(await pushState(home(run)));
+    case 'POST push-on': { const d = await req.json<Record<string, string>>(); await addDevice(home(run), d, d.name); return json({ ok: true }); }
+    case 'POST push-off': await removeDevice(home(run), (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
+    case 'POST push-test': await testPush(home(run), (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
+    case 'POST push-live': await setLive(home(run), (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
     case 'GET ideas': return json(await listIdeas(run));
     case 'GET idea-cover': return await ideaCover(run, url.searchParams.get('id') ?? '') ?? json({ error: 'No cover' }, 404);
     case 'POST idea': return json(await addIdea(run, (await req.json<{ text: string }>()).text));
@@ -107,6 +107,8 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST cover': return json(await saveCover(run, url.searchParams.get('id') ?? '', new Uint8Array(await req.arrayBuffer())));
     // Same check as check-meta, but never restarts a stopped queue
     case 'GET meta': return json({ ...await verifyAccounts(run), ...await readStats(run) });
+    // Which Pages and Instagram accounts the Meta token can post to: to find the football IDs
+    case 'GET meta-pages': return json(await metaPages(run));
     case 'POST check': return json(await checkById(run, (await req.json<{ fileId: string }>()).fileId));
     case 'POST schedule': return json(await schedule(run, await req.json<ScheduleInput>()));
     case 'POST cancel': await cancelPost(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
@@ -137,10 +139,13 @@ const notice = (env: Env, text: string, status = 200) => new Response(
 
 async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
-  const run = new Run(env, Date.now());
-  if (path.startsWith('/media/')) return media(req, run, path);
+  const now = Date.now(), ball = new Run(spaceEnv(env, 'football'), now);
+  // The page says which side it is on with a cookie, so pictures and sign-in links carry it too
+  const football = /(?:^|; )diez_space=football(?:;|$)/.test(req.headers.get('Cookie') ?? '');
+  const run = football ? ball : new Run(env, now);
+  if (path.startsWith('/media/')) return path.startsWith('/media/ball/') ? media(req, ball, path.replace('/ball', '')) : media(req, new Run(env, now), path);
   if (path.startsWith('/watch/')) {
-    try { return await watch(req, run, path); }
+    try { return path.startsWith('/watch/ball/') ? await watch(req, ball, path.replace('/ball', '')) : await watch(req, new Run(env, now), path); }
     catch (e) { console.error('watch', (e as Error).message); return new Response('Unavailable', { status: 502 }); }
   }
   if (path.startsWith('/upload/api/')) {
@@ -156,7 +161,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     }
   }
   if (path.startsWith('/upload/save/')) {
-    try { return await saveShared(req, run, path.slice('/upload/save/'.length)); }
+    try { return await saveShared(req, new Run(env, now), path.slice('/upload/save/'.length)); }
     catch (e) { console.error('save', (e as Error).message); return new Response('That did not work. Try again.', { status: 500 }); }
   }
   if (path === '/upload/oauth/google/start' || path === '/upload/oauth/youtube/start') {
@@ -167,7 +172,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
     // No login cookie here (Google returns to the Worker's own address); the one-time state proves who started it
     const code = url.searchParams.get('code'), state = url.searchParams.get('state') ?? '';
     if (!code) return notice(env, 'Google sign-in was cancelled. You can close this tab.', 400);
-    try { await (isYoutubeState(state) ? finishYoutube : finishConnect)(run, code, state); }
+    try { await (isYoutubeState(state) ? finishYoutube : finishConnect)(state.startsWith('ball-') ? ball : new Run(env, now), code, state); }
     catch (e) { return notice(env, e instanceof DriveError ? e.message : 'Connecting failed. Try again.', 400); }
     return Response.redirect(`${env.SITE_URL || env.WORKER_URL}/upload`, 302);
   }
@@ -180,9 +185,11 @@ async function handle(req: Request, env: Env): Promise<Response> {
 
 export default {
   fetch: handle,
-  async scheduled(event, env) {
-    const now = event.scheduledTime;
-    try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts
+  async scheduled(event, main) {
+    const now = event.scheduledTime, football = event.cron !== GAMING_CRON;
+    if (football && !main.DB_FOOTBALL) return;
+    const env = spaceEnv(main, football ? 'football' : 'gaming');
+    if (!football) try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts
     // Separate lanes: slow Drive answers never delay a post
     const publish = new Run(env, now, 20, 24), files = new Run(env, now, 18, 16), yt = new Run(env, now), tell = new Run(env, now); // Together under the free plan's 50
     const results = await Promise.allSettled([publishLane(publish), filesLane(files), youtubeLane(yt)]);

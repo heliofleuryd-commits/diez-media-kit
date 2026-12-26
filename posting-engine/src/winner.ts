@@ -1,5 +1,5 @@
 // How the posted reels are doing, and which version goes to Facebook and YouTube: the one with the most views, an hour after the last one went out.
-import { DAY, FB_DELAY, HOUR, getSetting, isDry, putSetting, type Run } from './env.ts';
+import { DAY, HOUR, getSetting, isDry, putSetting, winnerDelay, type Run } from './env.ts';
 import { graphGet, MetaError, userToken } from './meta.ts';
 import { videoStats } from './platforms/youtube.ts';
 
@@ -52,12 +52,12 @@ interface Best { file_name: string; version: number | null; video_md5: string; v
 
 export async function pickWinner(run: Run) {
   const dry = isDry(run.env), { now } = run;
-  const f = await run.first<{ batch_id: string; video_name: string; last: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - FB_DELAY);
+  const f = await run.first<{ batch_id: string; video_name: string; last: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - winnerDelay(run.env));
   if (!f || await getSetting(run, 'paused')) return;
   if (!dry) {
     try { await readStats(run); }
     catch (e) { // Try again every minute, and after 2 hours go with the numbers there are
-      if (now < f.last + FB_DELAY + 2 * HOUR) return void console.error('views:', (e as Error).message);
+      if (now < f.last + winnerDelay(run.env) + 2 * HOUR) return void console.error('views:', (e as Error).message);
     }
   }
   const p = await run.first<Best>(best(f.fb ? 'facebook' : 'youtube'), f.batch_id);

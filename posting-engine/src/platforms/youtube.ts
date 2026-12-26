@@ -1,24 +1,25 @@
 // YouTube Shorts. The video goes up as private, straight from Drive, and only publish() makes it public,
 // so a broken or repeated upload can never show up on the channel.
-import { DAY, getSetting, MIN, putSetting, YT_LIMIT, type Env, type Run, type WorkRow } from '../env.ts';
+import { DAY, getSetting, isFootball, MIN, putSetting, YT_LIMIT, type Env, type Run, type WorkRow } from '../env.ts';
 import { decrypt, encrypt, randomToken } from '../crypto.ts';
 import { askToken, download, downloadRange, googleCallback, DriveError } from '../drive.ts';
 import { ownCount, type Platform } from './types.ts';
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube';
 const TAGS = ['gta 6', 'gta vi', 'grand theft auto 6', 'gta 6 secrets', 'gta 6 tips', 'vice city', 'rockstar games', 'shorts'];
+const FOOTBALL_TAGS = ['football', 'soccer', 'football stories', 'football history', 'football shorts', 'shorts'];
 /** Cloudflare refuses to send more than 100 MB in one request. YouTube wants multiples of 256 KB. */
 const PIECE = 64 * 1024 * 1024;
 const PIECE_TIME = 2 * MIN;
 const api = (env: Env) => env.GOOGLE_API_BASE || 'https://www.googleapis.com';
 
 // ---- Sign-in: its own, because the channel can sit under another Google account than Drive ----
-export const isYoutubeState = (state: string) => state.startsWith('yt-');
+export const isYoutubeState = (state: string) => state.replace(/^ball-/, '').startsWith('yt-');
 
 export async function youtubeConnectUrl(run: Run) {
   const { env } = run;
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.WORKER_URL) throw new DriveError('Google is not set up yet (see SETUP.md).');
-  const state = `yt-${randomToken()}`;
+  const state = `${isFootball(env) ? 'ball-' : ''}yt-${randomToken()}`;
   await run.batch([putSetting(run, 'youtube_state', `${state}.${Date.now() + 10 * MIN}`)]);
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID, redirect_uri: googleCallback(env), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent select_account', state,
@@ -34,9 +35,9 @@ export async function finishYoutube(run: Run, code: string, state: string) {
   if (!j.scope?.split(' ').includes(SCOPE)) throw new DriveError('Tick the YouTube permission on the Google screen, then try again.');
   const { items } = await call<{ items?: { id: string; snippet: { title: string; customUrl?: string } }[] }>(run, j.access_token, '/youtube/v3/channels?part=snippet&mine=true');
   const mine = items?.[0];
-  // Diez has more than one channel. Only the gaming one may ever be connected here.
+  // Diez has more than one channel. Each side takes its own and no other.
   if (mine?.id !== run.env.YT_CHANNEL_ID) {
-    throw new DriveError(`Not connected: ${mine ? `that is the channel ${mine.snippet.title} (${mine.snippet.customUrl ?? mine.id})` : 'that account has no channel'}, and Posting Studio only posts to ${run.env.YT_CHANNEL_NAME}. Go back, press Connect again and pick that channel.`);
+    throw new DriveError(`Not connected: ${mine ? `that is the channel ${mine.snippet.title} (${mine.snippet.customUrl ?? mine.id})` : 'that account has no channel'}, and ${isFootball(run.env) ? 'football' : 'gaming'} only posts to ${run.env.YT_CHANNEL_NAME}. Go back, press Connect again and pick that channel.`);
   }
   await run.batch([
     putSetting(run, 'youtube_refresh', await encrypt(run.env.GOOGLE_CLIENT_SECRET!, j.refresh_token)),
@@ -81,18 +82,18 @@ const jsonBody = (method: string, body: object, headers: Record<string, string> 
 
 // ---- What is sent ----
 /** The caption's first line is the title; the whole caption is the description. YouTube refuses < and >. */
-export function videoTexts(caption: string) {
+export function videoTexts(caption: string, football = false) {
   const clean = caption.replace(/[<>]/g, '').trim(), line = clean.split('\n')[0].trim();
   const title = line.length <= 100 ? line : `${line.slice(0, 99).replace(/\s+\S*$/, '')}…`;
   const description = /#shorts(?![\p{L}\p{N}_])/iu.test(clean) ? clean : `${clean}\n\n#Shorts`;
   const own = [...clean.matchAll(/#([\p{L}\p{N}_]+)/gu)].map(m => m[1].toLowerCase());
   const tags: string[] = [];
-  for (const t of new Set([...TAGS, ...own])) if ([...tags, t].map(x => x.length + 3).reduce((a, b) => a + b, 0) <= 480) tags.push(t);
+  for (const t of new Set([...(football ? FOOTBALL_TAGS : TAGS), ...own])) if ([...tags, t].map(x => x.length + 3).reduce((a, b) => a + b, 0) <= 480) tags.push(t);
   return { title, description, tags };
 }
 const status = (privacyStatus: 'private' | 'public') =>
   ({ privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: false, embeddable: true, license: 'youtube', publicStatsViewable: true });
-export const insertBody = (p: WorkRow) => ({ snippet: { ...videoTexts(p.caption), categoryId: '20', defaultLanguage: 'en', defaultAudioLanguage: 'en' }, status: status('private') }); // 20 = Gaming
+export const insertBody = (p: WorkRow, football = false) => ({ snippet: { ...videoTexts(p.caption, football), categoryId: football ? '17' : '20', defaultLanguage: 'en', defaultAudioLanguage: 'en' }, status: status('private') }); // 20 = Gaming, 17 = Sports
 export const publicBody = (p: WorkRow) => ({ id: p.remote_id, status: status('public') });
 
 interface Uploaded { id?: string; snippet?: { channelId?: string } }
@@ -153,7 +154,7 @@ export const youtube: Platform = {
 
   async create(run, p) {
     const start = await send(run, await token(run), '/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
-      jsonBody('POST', insertBody(p), { 'X-Upload-Content-Type': p.v_mime, 'X-Upload-Content-Length': String(p.v_size) }));
+      jsonBody('POST', insertBody(p, isFootball(run.env)), { 'X-Upload-Content-Type': p.v_mime, 'X-Upload-Content-Length': String(p.v_size) }));
     const session = start.headers.get('Location');
     if (!session) throw new Error('YouTube gave no upload address');
     const v = await upload(run, p, session);
