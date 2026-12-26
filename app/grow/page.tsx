@@ -6,7 +6,7 @@ import GrowClient, { type Account, type Result } from './GrowClient';
 export const metadata: Metadata = {
   title: 'Diez | Free growth course',
   description: 'I gained 300K followers in 30 days. I\'m putting how into a free course. Get it first.',
-  openGraph: { title: 'I gained 300K followers in 30 days. Here\'s how.', description: 'A free course from Diez. Get it before anyone else.', type: 'website' },
+  openGraph: { title: 'Grow & monetise social media as a busy creator', description: 'I gained 300K followers in 30 days. It\'s all going in a free course. Get it first.', type: 'website' },
 };
 
 const RESULTS: Result[] = [

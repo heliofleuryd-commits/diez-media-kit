@@ -134,11 +134,11 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
       <div className="mx-auto w-full max-w-md sm:max-w-2xl">
         {/* First screen */}
         <section id="grow-top" className="pt-6 sm:pt-14">
-          <h1 className="font-black uppercase text-[1.9rem] sm:text-5xl leading-[1.1]">
-            I gained 300K followers in 30 days. Here&apos;s how.
+          <h1 className="font-black uppercase text-[1.7rem] sm:text-5xl leading-[1.1]">
+            Grow &amp; monetise social media <span className="block">as a busy creator</span>
           </h1>
           <p className="mt-3 text-base sm:text-lg font-medium text-[#333]">
-            I&apos;m putting it all in a free course. Get it before anyone else.
+            I gained 300K followers in 30 days. It&apos;s all going in a free course. Get it first.
           </p>
           <div className="mt-5 mx-auto max-w-md">
             {done ? <Thanks done={done} /> : <SignupForm onDone={setDone} />}
