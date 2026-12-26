@@ -109,6 +109,24 @@ const here = () => { const [name, arg] = location.hash.slice(1).split('='); retu
 const scrolls = {};
 let at = '', from = 'home', arriving = 0, lastMove = 0; // from: the tab a video was opened from
 function showTab(name) { if (location.hash === `#${name}`) route(); else location.hash = name; }
+// Gaming and football are two sides of the same app: same tabs, their own folder and accounts. Football has nothing connected yet.
+let space = localStorage.getItem('space') === 'football' ? 'football' : 'gaming';
+const FOOTBALL = {
+  home: ['Football isn\'t connected yet', 'It will work like gaming: its own Drive folder, its own accounts, the same calendar.'],
+  reels: ['No football Bank yet', 'Football videos that aren\'t on Instagram yet will be listed here.'],
+  ideas: ['No football ideas yet', 'Videos you send in for football will land here, apart from the gaming ones.'],
+  stats: ['No football numbers yet', 'Views and best versions show here once football posts go out.'],
+};
+function renderSpace() {
+  document.body.classList.toggle('football', space === 'football');
+  for (const s of ['gaming', 'football']) $(`space-${s}`).setAttribute('aria-pressed', String(s === space));
+  if (space !== 'football') return $('football').replaceChildren();
+  const tab = here().name, [title, text] = FOOTBALL[tab === 'video' || tab === 'log' ? 'home' : tab] ?? FOOTBALL.home;
+  const need = [['Drive folder', 'Where the football videos are'], ['Instagram and Facebook', 'The football page and its Instagram'], ['YouTube', 'The football channel']];
+  $('football').replaceChildren(h('div', { class: 'card calmcard' }, h('span', { class: 'ball', 'aria-hidden': 'true' }, '⚽'), h('h2', {}, title), h('p', { class: 'dim' }, text)),
+    ...(tab === 'home' ? [h('h2', { class: 'sub' }, 'To connect'), h('div', { class: 'card needs' }, need.map(([name, what]) => h('div', {}, h('b', {}, name), h('span', { class: 'dim' }, what), h('span', { class: 'chip' }, 'Not connected'))))] : []));
+}
+function setSpace(s) { if (s === space) return; space = s; localStorage.setItem('space', s); renderSpace(); scrollTo(0, 0); }
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
   const key = `${name}=${arg ?? ''}`, moved = key !== at, was = TABS.indexOf(at.split('=')[0]), to = TABS.indexOf(name);
@@ -130,6 +148,7 @@ function route() {
   clearTimeout(arriving);
   if (moved) arriving = setTimeout(() => { const now = here().name; if (now !== name) return; if (name === 'ideas') loadIdeas(); if (name === 'stats') loadStats(); if (name === 'reels') loadBank(); }, 140);
   bar.classList.remove('away'); movePill();
+  renderSpace();
   renderJump();
   if (moved) {
     at = key; scrollTo(0, name === 'video' || step2 ? 0 : scrolls[key] ?? 0);
@@ -688,7 +707,7 @@ async function refresh() {
     if (!$('login').hidden) throw err;
     s = state ?? savedState();
     if (!s) throw err;
-    stale = `${err.resting ? 'The database has used up today\'s free allowance, so Posting Studio rests until 01:00.' : err.message} This is the plan as it was at ${when(s.now)}.${err.resting ? ' Posts already set up on Facebook still go out.' : ''}`;
+    stale = `${err.resting ? 'The database has used up today\'s free allowance, so Diez Studio rests until 01:00.' : err.message} This is the plan as it was at ${when(s.now)}.${err.resting ? ' Posts already set up on Facebook still go out.' : ''}`;
   }
   if (state && s.build !== state.build && !document.hidden && !picks.size && !document.querySelector('dialog[open]')) return location.reload(); // A newer version of the app is out
   tick();
@@ -1322,6 +1341,7 @@ async function loadRoot() {
   catch (err) { drive = { error: err.message }; renderConns(); $('folder').replaceChildren(h('div', { class: 'card empty bad' }, err.message)); return; }
   await open();
 }
+$('space-gaming').onclick = () => setSpace('gaming'); $('space-football').onclick = () => setSpace('football');
 async function start() {
   try { await refresh(); } catch (err) {
     if (!$('login').hidden) return;

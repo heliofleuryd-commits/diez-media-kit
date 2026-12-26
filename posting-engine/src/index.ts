@@ -132,7 +132,7 @@ const pageHeaders = (env: Env) => ({
   'Content-Security-Policy': `default-src 'self'; img-src 'self' blob:; media-src 'self' blob: ${env.WORKER_URL}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 });
 const notice = (env: Env, text: string, status = 200) => new Response(
-  `<!doctype html><meta charset=utf-8><title>Posting Studio</title><link rel=stylesheet href=/upload/app.css><main class=notice><p>${text.replace(/[<&]/g, c => `&#${c.charCodeAt(0)};`)}</p></main>`,
+  `<!doctype html><meta charset=utf-8><title>Diez Studio</title><link rel=stylesheet href=/upload/app.css><main class=notice><p>${text.replace(/[<&]/g, c => `&#${c.charCodeAt(0)};`)}</p></main>`,
   { status, headers: pageHeaders(env) });
 
 async function handle(req: Request, env: Env): Promise<Response> {

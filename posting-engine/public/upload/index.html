@@ -9,7 +9,7 @@
   <link rel="manifest" href="/upload/app.webmanifest">
   <link rel="apple-touch-icon" href="/upload/icon-180.png">
   <link rel="icon" href="/upload/icon-192.png">
-  <title>Posting Studio</title>
+  <title>Diez Studio</title>
   <link rel="preload" href="/upload/montserrat.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/upload/app.css">
   <script type="module" src="/upload/app.js"></script>
@@ -39,7 +39,7 @@
 
   <form id="login" class="login" hidden>
     <img src="/upload/icon-192.png" alt="" width="72" height="72">
-    <h1>Posting Studio</h1>
+    <h1>Diez Studio</h1>
     <label>Username <input name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
     <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn primary big">Log in</button>
@@ -50,14 +50,20 @@
   <div id="app" hidden>
     <header class="top">
       <a class="btn icon" id="to-admin" href="/admin" aria-label="Back to diez.gg admin" title="Back to diez.gg admin"><svg><use href="#i-back"/></svg></a>
-      <h1>Posting Studio</h1>
+      <div class="space" role="group" aria-label="Which pages">
+        <button type="button" id="space-gaming" aria-pressed="true" aria-label="Gaming" title="Gaming">🎮</button>
+        <button type="button" id="space-football" aria-pressed="false" aria-label="Football" title="Football">⚽</button>
+      </div>
+      <h1>Diez Studio</h1>
       <button class="conns" id="conns" aria-haspopup="dialog" title="See connections"></button>
       <button class="btn" id="tab-log" aria-label="Updates" title="Updates" aria-pressed="false"><svg><use href="#i-bell"/></svg><span>Updates</span><b class="count num" id="news-count" hidden></b></button>
       <button class="btn" id="refresh"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button>
     </header>
     <div id="banners" role="status"></div>
 
-    <nav class="tabs" role="tablist" aria-label="Posting Studio">
+    <section class="page plain" id="football" aria-live="polite"></section>
+
+    <nav class="tabs" role="tablist" aria-label="Diez Studio">
       <button role="tab" id="tab-home" aria-controls="home" aria-selected="false" tabindex="-1"><svg><use href="#i-home"/></svg><span>Home</span></button>
       <button role="tab" id="tab-reels" aria-controls="reels" aria-selected="true"><svg><use href="#i-bank"/></svg><span>Bank</span></button>
       <button role="tab" id="tab-ideas" aria-controls="ideas" aria-selected="false" tabindex="-1"><svg><use href="#i-bulb"/></svg><span>Ideas</span></button>
