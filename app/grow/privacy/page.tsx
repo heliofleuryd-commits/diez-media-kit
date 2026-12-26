@@ -22,6 +22,9 @@ export default function GrowPrivacyPage() {
           <li>Where you came from (for example Instagram) and your country.</li>
         </ul>
 
+        <H>Counting visits</H>
+        <p>I count how many people open the page and where they came from. This uses no cookies and stores nothing on your device. Your IP address and browser type are turned into a one-day code that cannot be traced back to you, used only to avoid counting you twice, and deleted after two days. The legal basis is my legitimate interest in knowing whether the page works (Article 6(1)(f) GDPR).</p>
+
         <H>Why, and on what basis</H>
         <p>To send you the free course when it is out, and other emails from Diez about growing on social media, which can include paid offers. The legal basis is your consent (Article 6(1)(a) GDPR), given by signing up, where the words under the button say what you agree to.</p>
 

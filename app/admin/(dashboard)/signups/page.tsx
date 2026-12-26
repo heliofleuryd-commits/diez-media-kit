@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '@/app/components/ui';
 
+interface Visits { today: number; week: number; weekSignups: number; bySource: { source: string; visitors: number; views: number; signups: number }[] }
+const rate = (signups: number, visitors: number) => visitors ? `${(100 * signups / visitors).toFixed(signups && signups / visitors < 0.1 ? 1 : 0)}%` : '–';
 interface Signup { id: string; firstName: string; email: string; answer: string; createdAt: number; source: string; country: string }
 
 const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Madrid' });
@@ -10,6 +12,7 @@ const time = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-d
 
 export default function SignupsPage() {
   const [rows, setRows] = useState<Signup[] | null>(null);
+  const [visits, setVisits] = useState<Visits | null>(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
 
@@ -17,7 +20,8 @@ export default function SignupsPage() {
     try {
       const res = await fetch('/api/admin/signups', { cache: 'no-store' });
       if (!res.ok) throw new Error();
-      setRows((await res.json()).signups); setError('');
+      const data = await res.json();
+      setRows(data.signups); setVisits(data.visits ?? null); setError('');
     } catch { setError('The list did not load. Refresh the page.'); }
   }
   useEffect(() => { load(); }, []);
@@ -55,6 +59,38 @@ export default function SignupsPage() {
               <div className="text-2xl font-extrabold text-ink mt-1">{rows ? n : '…'}</div>
             </div>
           ))}
+        </div>
+        <div>
+          <h2 className="text-sm font-bold text-ink">Visits to the page</h2>
+          <p className="text-xs text-dim mt-0.5">One visitor is one person per day, counted without cookies. Counting started 26 Dec 2026.</p>
+          <div className="grid grid-cols-3 gap-3 max-w-xl mt-3">
+            {[['Visitors today', visits?.today], ['Visitors, last 7 days', visits?.week], ['Signup rate, last 7 days', visits ? rate(visits.weekSignups, visits.week) : undefined]].map(([label, n]) => (
+              <div key={label as string} className="panel p-4">
+                <div className="text-xs font-semibold text-dim">{label}</div>
+                <div className="text-2xl font-extrabold text-ink mt-1">{n ?? '…'}</div>
+              </div>
+            ))}
+          </div>
+          {visits && visits.bySource.length > 0 && (
+            <div className="panel overflow-x-auto mt-3 max-w-xl">
+              <table className="w-full text-sm text-left">
+                <thead className="text-xs text-dim border-b border-line">
+                  <tr>{['Source, last 30 days', 'Visitors', 'Page views', 'Signups', 'Rate'].map(h => <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {visits.bySource.map(s => (
+                    <tr key={s.source} className="border-b border-line last:border-0">
+                      <td className="px-4 py-2.5 font-semibold text-ink">{s.source}</td>
+                      <td className="px-4 py-2.5 text-ink">{s.visitors}</td>
+                      <td className="px-4 py-2.5 text-dim">{s.views}</td>
+                      <td className="px-4 py-2.5 text-ink">{s.signups}</td>
+                      <td className="px-4 py-2.5 text-ink">{rate(s.signups, s.visitors)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
         {sources.length > 0 && (
           <div className="flex flex-wrap gap-2 text-sm">

@@ -126,6 +126,10 @@ const Divider = () => <hr className="my-9 sm:my-12 border-0 border-t border-dash
 
 export default function GrowClient({ results, accounts }: { results: Result[]; accounts: Account[] }) {
   const [done, setDone] = useState<Done | null>(null);
+  // Count the visit once, with where it came from. No cookies, nothing kept on the phone.
+  useEffect(() => {
+    fetch('/api/grow/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: trafficSource() }), keepalive: true }).catch(() => {});
+  }, []);
   // The thank-you replaces the form the visitor used, so bring it into view
   useEffect(() => { if (done) document.getElementById('grow-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [done]);
 
