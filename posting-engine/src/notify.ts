@@ -82,8 +82,10 @@ export function finalReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
     kind: 'report',
     title: bad.length ? `${name}: ${list([...new Set(bad.map(p => LABEL[p.platform]))])} failed ⚠️` : open.length ? `${name}: ${list([...new Set(open.map(p => LABEL[p.platform]))])} is taking longer` : `${name}: all done ✅`,
     body: [
-      live.length > 0 && (new Set(live.map(p => p.file_name)).size > 1 ? `${live.length} videos are live on ${list([...new Set(live.map(p => LABEL[p.platform]))])}.`
-        : `${called(live[0])} is live on ${list(live.map(p => LABEL[p.platform]))}.`),
+      // One version everywhere reads as one line; else each platform says how many it got (YouTube gets every version)
+      ...(new Set(live.map(p => p.file_name)).size > 1
+        ? groupBy(live, p => p.platform).map(g => `${g.length > 1 ? `${g.length} versions are` : `${called(g[0])} is`} live on ${LABEL[g[0].platform]}.`)
+        : live.length > 0 ? [`${called(live[0])} is live on ${list(live.map(p => LABEL[p.platform]))}.`] : []),
       ...bad.map(p => `${LABEL[p.platform]} failed: ${p.error ?? 'no reason given'}`),
       open.length > 0 && `${list([...new Set(open.map(p => LABEL[p.platform]))])} is still working on it. You hear when it is live.`,
     ].filter(Boolean).join(' '),

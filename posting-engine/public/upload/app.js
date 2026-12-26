@@ -227,7 +227,7 @@ function connections() {
     ...(ball ? [] : [['Facebook', m && (m.error ? { on: false, text: m.error } : { on: true, text: `Connected to the ${m.page} Page.` })]]),
     ['YouTube', state && (state.youtube.error ? { on: false, text: state.youtube.error }
       : !state.youtube.channel ? { on: false, text: `Not connected yet. Sign in and pick ${state.youtube.wanted}.` }
-      : { on: true, text: `Connected to ${state.youtube.channel}. ${state.youtube.auto ? (ball ? 'Each new video goes there too, right after Instagram.' : 'The best version of each new video goes there too.') : 'Automatic posting is off.'}` })],
+      : { on: true, text: `Connected to ${state.youtube.channel}. ${state.youtube.auto ? (ball ? 'Each new video goes there too, right after Instagram.' : 'Every version of each new video goes there too, at the same time as Instagram.') : 'Automatic posting is off.'}` })],
   ];
 }
 const dot = c => h('span', { class: `dot ${!c ? '' : c.on ? 'on' : 'off'}` });
@@ -242,7 +242,7 @@ $('conns').onclick = () => ask({ body: [h('h2', {}, 'Connections'), h('ul', { cl
   name === 'YouTube' && c && !c.on && h('a', { class: 'btn small', href: '/upload/oauth/youtube/start' }, 'Connect'),
   name === 'YouTube' && c?.on && h('button', { class: 'btn small', onclick: () => youtubeAuto(!state.youtube.auto) }, state.youtube.auto ? 'Turn off' : 'Turn on'))))] });
 async function youtubeAuto(on) {
-  try { await api('youtube-auto', { on }); await refresh(); toast(on ? 'The best version of each new video now goes to YouTube too.' : 'New videos no longer go to YouTube.'); $('conns').onclick(); }
+  try { await api('youtube-auto', { on }); await refresh(); toast(on ? (space === 'football' ? 'Each new video now goes to YouTube too.' : 'Every version of each new video now goes to YouTube too.') : 'New videos no longer go to YouTube.'); $('conns').onclick(); }
   catch (err) { toast(err.message); }
 }
 
@@ -601,7 +601,7 @@ function renderComposer() {
   const [fb, bad] = kit.onFacebook ? ['Facebook already has this video.']
     : !fits.length ? [`Not going to Facebook: ${long ?? 'it needs a thumbnail'}.`, true]
     : [list.length > 1 ? '1 hour after the last post, the version with the most views also goes to Facebook.' : 'It also goes to Facebook, 1 hour after Instagram.'];
-  $('summary').textContent = state?.youtube.auto ? `${fb} YouTube gets the best version too, at the same time, unless it already has this video.` : fb;
+  $('summary').textContent = state?.youtube.auto ? (space === 'football' ? `${fb} YouTube gets the best version too, at the same time, unless it already has this video.` : `${fb} YouTube gets every version too, each at the same time as Instagram.`) : fb;
   $('summary').className = bad ? 'hint warn' : 'hint';
 }
 

@@ -217,14 +217,27 @@ export async function schedule(run: Run, input: ScheduleInput) {
     fbNote ||= bad.join('; ') || 'it needs a thumbnail';
   }
 
-  // ---- YouTube: the same version as Facebook. A video too long for Facebook can still be a Short. ----
+  // ---- YouTube: every version, each at the time of its Instagram post (Helio, 2026-12-26). Only Facebook gets one winner. ----
+  // Football keeps one version per video: the same one as before, picked after Instagram.
   let yt: typeof all[number] | null = null;
-  if (real.length && await getSetting(run, 'youtube_auto') && await getSetting(run, 'youtube_refresh')
-    && !await run.first(`SELECT 1 FROM posts WHERE ${ACTIVE} AND unique_key = ?`, `${prefix}yt:${folderId}:${base}`)) {
-    yt = fb;
-    if (!yt) for (const v of real) {
-      const { info } = await checkVideo(run, v.f);
-      if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
+  const ytAll: typeof all = [], ytKey = (v: typeof all[number]) => `${prefix}yt:${folderId}:${stem(v.f.name).trim().toLowerCase()}`;
+  if (real.length && await getSetting(run, 'youtube_auto') && await getSetting(run, 'youtube_refresh')) {
+    if (isFootball(env)) {
+      if (!await run.first(`SELECT 1 FROM posts WHERE ${ACTIVE} AND unique_key = ?`, `${prefix}yt:${folderId}:${base}`)) for (const v of real) {
+        const { info } = await checkVideo(run, v.f);
+        if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
+      }
+    } else {
+      // A version that is on YouTube already, or on its way there, is left alone
+      const there = await run.all<{ video_md5: string; unique_key: string }>(
+        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND (unique_key IN (SELECT value FROM json_each(?))
+           OR (${ACTIVE} AND status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
+        dry ? 1 : 0, JSON.stringify(real.map(ytKey)), JSON.stringify(real.map(v => v.f.md5Checksum)));
+      for (const v of real) {
+        if (there.some(t => t.video_md5 === v.f.md5Checksum || t.unique_key === ytKey(v))) continue;
+        const { info } = await checkVideo(run, v.f);
+        if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) ytAll.push(v);
+      }
     }
   }
 
@@ -238,6 +251,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
   const igPeak = peak24h(on('instagram'), times);
   if (igPeak > IG_LIMIT) over.push(`This puts ${igPeak} Instagram posts in one 24-hour stretch. The limit is ${IG_LIMIT}, so ${igPeak - IG_LIMIT} will ${input.autoShift ? 'move to the next free slot' : 'be blocked'}.`);
   if (fb && peak24h(on('facebook'), [times.at(-1)! + 60 * MIN]) > FB_LIMIT) over.push(`Facebook's limit of ${FB_LIMIT} Reels in 24 hours would be passed too.`);
+  const ytTimes = ytAll.map(v => times[picked.indexOf(v)]), ytPeak = ytAll.length ? peak24h(on('youtube'), ytTimes) : 0;
+  if (ytPeak > YT_LIMIT) over.push(`This puts ${ytPeak} YouTube posts in one 24-hour stretch. The limit is ${YT_LIMIT}.`);
   if (over.length && !input.confirm) throw new UserError(over, true);
 
   // ---- Save, all or nothing ----
@@ -263,6 +278,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   picked.forEach((v, i) => post('instagram', v, `ig:${v.f.md5Checksum}${again ? `:${times[i]}` : ''}`, isTrial(v), times[i], 'scheduled'));
   if (fb) post('facebook', fb, `fb:${folderId}:${base}`, false, null, 'waiting');
   if (yt) post('youtube', yt, `yt:${folderId}:${base}`, false, null, 'waiting');
+  ytAll.forEach((v, i) => post('youtube', v, ytKey(v).slice(prefix.length), false, ytTimes[i], 'scheduled'));
   try { await run.batch(stmts); }
   catch (e) {
     if (/UNIQUE/.test((e as Error).message)) throw new UserError('One of these was just scheduled already. Reload the page.');
@@ -271,6 +287,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
   return {
     count: picked.length, first: times[0], last: times.at(-1)!,
     facebook: fb ? null : `Not going to Facebook: ${fbNote}.`,
+    youtube: ytAll.length,
   };
 }
 
@@ -316,7 +333,7 @@ export async function youtubeAuto(run: Run, on: boolean) {
   await run.batch([putSetting(run, 'youtube_auto', on ? '1' : '')]);
 }
 
-/** Sends one posted version to YouTube as well, now. Still only one version per video. */
+/** Sends one posted version to YouTube as well, now. Each version once. */
 export async function toYoutube(run: Run, id: string) {
   const dry = isDry(run.env) ? 1 : 0;
   if (!await getSetting(run, 'youtube_refresh')) throw new UserError('Connect YouTube first.');
@@ -332,11 +349,11 @@ export async function toYoutube(run: Run, id: string) {
     await run.batch([
       run.stmt(`INSERT INTO posts (id, batch_id, platform, version, file_name, unique_key, video_md5, video_asset_id, thumb_asset_id, trial, due_at, status, dry_run, created_at, own_caption)
         VALUES (?, ?, 'youtube', ?, ?, ?, ?, ?, ?, 0, ?, 'scheduled', ?, ?, ?)`, crypto.randomUUID(), p.batch_id, p.version, p.file_name,
-        `${dry ? 'dry:' : ''}yt:${p.folder_id}:${versionOf(run.env, p.file_name).base}`, p.video_md5, p.video_asset_id, p.thumb_asset_id, run.now, dry, run.now, p.caption),
+        `${dry ? 'dry:' : ''}yt:${p.folder_id}:${isFootball(run.env) ? versionOf(run.env, p.file_name).base : stem(p.file_name).trim().toLowerCase()}`, p.video_md5, p.video_asset_id, p.thumb_asset_id, run.now, dry, run.now, p.caption),
       run.stmt("UPDATE assets SET status = 'pending', attempts = 0, error = NULL WHERE id IN (?, ?) AND status IN ('failed', 'deleted')", p.video_asset_id, p.thumb_asset_id),
     ]);
   } catch (e) {
-    if (/UNIQUE/.test((e as Error).message)) throw new UserError('YouTube already has this video, or it is in the queue.');
+    if (/UNIQUE/.test((e as Error).message)) throw new UserError('YouTube already has this version, or it is in the queue.');
     throw e;
   }
 }

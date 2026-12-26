@@ -488,7 +488,8 @@ describe('posting engine', () => {
     const fbRow = (await posts(off)).find((p: any) => p.platform === 'facebook');
     assert.equal((await w.call('youtube-now', { id: 'x' })).status, 400);
     assert.equal((await w.call('youtube-now', { id: (await posts(off))[0].id })).status, 200, 'any posted version can be sent');
-    assert.equal((await w.call('youtube-now', { id: fbRow.id })).status, 400, 'once per video');
+    assert.equal((await w.call('youtube-now', { id: (await posts(off))[0].id })).status, 400, 'each version once');
+    assert.ok(fbRow);
     const hand = (await posts(off)).find((p: any) => p.platform === 'youtube');
     await w.call('cancel', { id: hand.id });
 
@@ -497,15 +498,14 @@ describe('posting engine', () => {
     f.views[md5(v.files[1].data)] = 500;
     f.ytBreaks = 1; // The upload breaks off halfway and goes on from there
     await plan(v, at); await plan(long, at);
-    await run(at - 95 * MIN, at + 69 * MIN);
-    assert.equal([...f.yt.values()].filter(x => x.snippet.title.startsWith('YTWIN')).length, 0, 'not before the hour');
-    await run(at + 70 * MIN, at + 85 * MIN);
-    assert.equal(await statuses(v), 'f:posted i:posted i:posted y:posted');
+    await run(at - 95 * MIN, at + 20 * MIN);
+    assert.equal([...f.yt.values()].filter(x => x.snippet.title.startsWith('YTWIN')).length, 2, 'with Instagram, not an hour later');
+    await run(at + 21 * MIN, at + 85 * MIN);
+    assert.equal(await statuses(v), 'f:posted i:posted i:posted y:posted y:posted', 'every version on YouTube, one winner on Facebook');
     assert.equal(await statuses(long), 'i:posted y:posted', 'too long for Facebook, fine as a Short');
-    const [x, ...more] = [...f.yt.values()].filter(x => x.snippet.title === 'YTWIN title');
-    assert.equal(more.length, 0);
-    assert.equal(md5(x.got), md5(v.files[1].data), 'the exact file, and the same version as Facebook');
-    assert.equal(f.fb.get(fbPosts(v)[0].id)!.sha, md5(x.got));
+    const shorts = [...f.yt.values()].filter(x => x.snippet.title === 'YTWIN title'), x = shorts[0];
+    assert.deepEqual(shorts.map(s => md5(s.got)).sort(), v.files.map(file => md5(file.data)).sort(), 'the exact files, each once');
+    assert.equal((await plan(v, slot())).status, 400, 'not a second time');
     assert.equal(x.snippet.description, 'YTWIN title\n\n#gta6\n\n#Shorts');
     assert.equal(x.snippet.categoryId, '20');
     assert.equal(x.cover, md5(new Uint8Array(5000).fill(7)));
@@ -588,11 +588,11 @@ describe('posting engine', () => {
     assert.equal(said('report').length, 1);
     assert.equal((said('report')[0].at - at) / MIN, 2, 'with the last post');
     assert.match(said('report')[0].title, /all 3 are live/);
-    assert.match(said('report')[0].body, new RegExp(`goes to Facebook and YouTube at ${toSpain(at + 62 * MIN).slice(11)}`));
+    assert.match(said('report')[0].body, new RegExp(`goes to Facebook at ${toSpain(at + 62 * MIN).slice(11)}`));
     await run(at + 62 * MIN, at + 85 * MIN);
     assert.equal(p.got.filter(n => n.title.includes('PHONE')).length, 1, 'one message for the whole batch');
     const listed = (await w.call('state')).data.notices.filter((n: any) => n.title.includes('PHONE'));
-    assert.ok(listed.some((n: any) => /all done/.test(n.title) && /Version 2 is live on Facebook and YouTube/.test(n.body)), 'the rest is in the list');
+    assert.ok(listed.some((n: any) => /all done/.test(n.title) && /Version 2 is live on Facebook\./.test(n.body) && /3 versions are live on YouTube\./.test(n.body)), 'the rest is in the list');
     assert.ok(listed.some((n: any) => n.title === 'Live on YouTube: PHONE'));
     assert.equal(said('bad').length, 0);
     assert.match(said('report')[0].url, /^\/upload#video=/);
