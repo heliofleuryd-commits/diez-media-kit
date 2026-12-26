@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import { CONSENT_TEXT } from '@/lib/growConsent';
 
 export interface Result { moment: string; gain: string; time: string }
-export interface Account { name: string; label: string; shot: string; alt: string; before?: { shot: string; alt: string; label: string } }
+export interface Account { name: string; label: string; shot: string; alt: string; gap?: string; before?: { shot: string; alt: string; label: string } }
 
 const LEARN = [
   ['Spot it', 'How to spot a big moment before everyone else'],
@@ -111,6 +111,18 @@ function Thanks({ done }: { done: Done }) {
 const Title = ({ children }: { children: React.ReactNode }) => (
   <h2 className="font-black uppercase text-[1.7rem] sm:text-4xl leading-tight">{children}</h2>
 );
+/** One profile screenshot in a fixed frame, so a pair lines up: same size, pinned to the top. */
+const Shot = ({ title, sub, src, alt }: { title: string; sub: string; src: string; alt: string }) => (
+  <figure>
+    <figcaption>
+      <span className="block font-black uppercase text-3xl leading-none">{title}</span>
+      <span className="block mt-1 text-sm font-bold uppercase text-[#444]">{sub}</span>
+    </figcaption>
+    <div className="mt-3 aspect-[4/3] bg-white">
+      <img src={src} alt={alt} loading="lazy" className="w-full h-full object-contain object-top" />
+    </div>
+  </figure>
+);
 const Divider = () => <hr className="my-12 border-0 border-t border-dashed border-[#9a9a9a]" />;
 
 export default function GrowClient({ results, accounts }: { results: Result[]; accounts: Account[] }) {
@@ -150,22 +162,23 @@ export default function GrowClient({ results, accounts }: { results: Result[]; a
             ))}
           </div>
           {accounts.length > 0 && (
-            <div className="mt-12 flex flex-col gap-10">
+            <div className="mt-12 flex flex-col gap-8">
               {accounts.map(a => (
-                <div key={a.name}>
-                  <p className="font-bold uppercase">{a.name}</p>
-                  <div className={`mt-3 grid grid-cols-1 gap-4 items-center ${a.before ? 'sm:grid-cols-2' : ''}`}>
-                    {a.before && (
-                      <figure>
-                        <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-[#555]">{a.before.label}</figcaption>
-                        <img src={a.before.shot} alt={a.before.alt} loading="lazy" className="w-full h-auto border border-[#d9d9d9]" />
-                      </figure>
-                    )}
-                    <figure>
-                      <figcaption className="mb-2 text-xs font-bold uppercase tracking-wide text-[#555]">{a.label}</figcaption>
-                      <img src={a.shot} alt={a.alt} loading="lazy" className="w-full h-auto border border-[#d9d9d9]" />
-                    </figure>
-                  </div>
+                <div key={a.shot} className="bg-[#e6f1fb] px-4 py-6 sm:px-6">
+                  <p className="font-black uppercase text-lg">{a.name}</p>
+                  {a.before ? (
+                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-4 items-start">
+                      <Shot title="Before" sub={a.before.label} src={a.before.shot} alt={a.before.alt} />
+                      <div className="flex flex-col items-center justify-center self-center font-black uppercase" aria-label={a.gap ? `${a.gap} later` : 'later'}>
+                        {a.gap && <span className="text-sm">{a.gap}</span>}
+                        <span className="text-4xl leading-none sm:hidden" aria-hidden="true">↓</span>
+                        <span className="text-4xl leading-none hidden sm:block" aria-hidden="true">→</span>
+                      </div>
+                      <Shot title="After" sub={a.label} src={a.shot} alt={a.alt} />
+                    </div>
+                  ) : (
+                    <div className="mt-4 mx-auto max-w-md"><Shot title="Today" sub={a.label} src={a.shot} alt={a.alt} /></div>
+                  )}
                 </div>
               ))}
             </div>
