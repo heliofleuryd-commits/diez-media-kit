@@ -17,7 +17,7 @@ const RESULTS: Result[] = [
 // Screenshots of the public profiles, in public/grow/. One is shown only while its file is there.
 const ACCOUNTS: Account[] = [
   {
-    name: 'Instagram', label: 'Month 7', count: '325K', gap: '6 months', shot: '/grow/instagram-diez-gg.png', alt: 'Instagram profile diez.gg after: 446 posts, 325k followers',
+    name: 'Instagram', label: 'Month 7', count: '325K', gap: '6 months', shot: '/grow/instagram-diez-gg-2.png', alt: 'Instagram profile diez.gg after: 446 posts, 325k followers',
     before: { shot: '/grow/instagram-before.jpg', alt: 'The same Instagram profile before: 85 posts, 15.2K followers', label: 'Month 1', count: '15.2K' },
   },
   {
