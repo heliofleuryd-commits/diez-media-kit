@@ -17,11 +17,14 @@ const RESULTS: Result[] = [
 // Screenshots of the public profiles, in public/grow/. One is shown only while its file is there.
 const ACCOUNTS: Account[] = [
   {
+    name: 'GTA 6 launch · Instagram', label: 'Today · 26 December 2026', shot: '/grow/instagram-diez-gg.png', alt: 'Instagram profile diez.gg today: 445 posts, 325k followers',
+    before: { shot: '/grow/instagram-before.jpg', alt: 'The same Instagram profile before: 85 posts, 15.2K followers', label: 'Before' },
+  },
+  {
     name: 'Warzone launch · TikTok', label: 'Month 7', shot: '/grow/tiktok-month7.jpg', alt: 'The TikTok account in month 7, as im.diez: 1.0M followers, 8.3M likes',
     before: { shot: '/grow/tiktok-before.jpg', alt: 'The same TikTok account in month 1, as imdiez_: 1007 followers, 7514 likes', label: 'Month 1' },
   },
   { name: 'TikTok today', label: '26 December 2026', shot: '/grow/tiktok-diez-gg.png', alt: 'TikTok profile diez.gg today: 1.2M followers, 18.4M likes' },
-  { name: 'Instagram today', label: '26 December 2026', shot: '/grow/instagram-diez-gg.png', alt: 'Instagram profile diez.gg: 445 posts, 325k followers' },
 ];
 const there = (file: string) => fs.existsSync(path.join(process.cwd(), 'public', file));
 
