@@ -6,8 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   // Runs every minute. Cron is always UTC; Spanish time is converted when you schedule.
-  // The first line is gaming. The other two are football's own run: even and odd minutes (see GAMING_CRON in env.ts)
-  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *"] },
+  // The first line is gaming. The next two are football's own run: even and odd minutes (see GAMING_CRON in env.ts). The last is the hourly stats run.
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *", "13 * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

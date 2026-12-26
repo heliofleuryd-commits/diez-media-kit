@@ -1,4 +1,4 @@
-import { GAMING_CRON, Run, home, isDry, spaceEnv, type Env } from './env.ts';
+import { GAMING_CRON, STATS_CRON, Run, home, isDry, spaceEnv, type Env } from './env.ts';
 import { safeEqual, sign } from './crypto.ts';
 import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath, saveCover, watch, watchVideo } from './drive.ts';
 import { MetaError, metaPages, verifyAccounts } from './meta.ts';
@@ -8,6 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
+import { statsLane } from './stats.ts';
 import { respread } from './oneoff.ts';
 import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
@@ -82,6 +83,12 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'GET version': return json({ build: env.VERSION?.id ?? '' }); // Asks nothing of the database, so the app can update itself while that rests
     case 'GET state': return json(await state(run));
     case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
+    // What the hourly stats run has saved so far: counts only, to check it works
+    case 'GET stats-saved': return json({
+      stats: await run.first('SELECT COUNT(*) AS rows, COUNT(DISTINCT post_id) AS posts, COUNT(views) AS with_views, MAX(day) AS day FROM post_stats'),
+      retention: await run.first('SELECT COUNT(*) AS rows, COUNT(DISTINCT post_id) AS posts FROM post_retention'),
+      settings: Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key LIKE 'stats_%' AND key NOT IN ('stats_ig')")).map(s => [s.key, s.value])),
+    });
     case 'GET bank': return json(await bankView(run));
     case 'POST bank-out': { const b = await req.json<{ base: string; back?: boolean }>(); await bankOut(run, String(b.base).slice(0, 200), b.back === true); return json({ ok: true }); }
     case 'GET root': return json({ path: await rootPath(run) });
@@ -187,6 +194,11 @@ export default {
   fetch: handle,
   async scheduled(event, main) {
     const now = event.scheduledTime, football = event.cron !== GAMING_CRON;
+    if (event.cron === STATS_CRON) { // Its own run, so it never takes requests away from posting
+      await statsLane(new Run(main, now, 26, 30));
+      if (main.DB_FOOTBALL) await statsLane(new Run(spaceEnv(main, 'football'), now, 12, 14), { pages: 3, curves: 3 });
+      return;
+    }
     if (football && !main.DB_FOOTBALL) return;
     const env = spaceEnv(main, football ? 'football' : 'gaming');
     if (!football) try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts

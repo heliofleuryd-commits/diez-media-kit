@@ -463,7 +463,7 @@ describe('posting engine', () => {
     const connect = async () => {
       const s = await fetch(`${w.url}/upload/oauth/youtube/start`, { redirect: 'manual', headers: { cookie: 'admin_token=good.admin.token' } });
       const to = new URL(s.headers.get('location')!);
-      assert.equal(to.searchParams.get('scope'), 'https://www.googleapis.com/auth/youtube');
+      assert.equal(to.searchParams.get('scope'), 'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/yt-analytics.readonly');
       return fetch(`${to.searchParams.get('redirect_uri')}?code=yt&state=${to.searchParams.get('state')}`);
     };
     const yt = async () => (await w.call('state')).data.youtube;
@@ -702,6 +702,19 @@ describe('posting engine', () => {
     const set = (await send('admin_token=good.admin.token')).headers.get('set-cookie')!;
     assert.match(set, /Max-Age=31536000/);
     assert.equal((await w.call('state', undefined, { cookie: set.split(';')[0] })).status, 200);
+  });
+
+  test('the hourly stats run saves each post\'s numbers and YouTube\'s retention curve, and posts nothing', async () => {
+    const before = f.media.length, at = slot() + 5 * DAY; // A few days after the last scenarios, so their posts are 3 days old or more
+    await w.tick(at, 'stats');
+    const s = (await w.call('stats-saved')).data;
+    assert.ok(s.stats.rows > 0 && s.stats.with_views > 0, JSON.stringify(s));
+    assert.ok(s.retention.rows > 0, JSON.stringify(s));
+    assert.equal(s.settings.stats_ig_error, undefined); assert.equal(s.settings.stats_yt_error, undefined);
+    await w.tick(at + 60 * MIN, 'stats'); // The same day again adds no rows
+    const again = (await w.call('stats-saved')).data;
+    assert.equal(again.stats.rows, s.stats.rows);
+    assert.equal(f.media.length, before);
   });
 
   test('no token in the logs, and the fakes saw nothing unexpected', async () => {

@@ -50,9 +50,9 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
     /** The raw answer, for pictures. */
     fetch: (path: string) => fetch(`${url}/upload/api/${path}`, { headers: { cookie } }),
     /** Runs the cron as if it were this moment. */
-    async tick(at: number, football = false) {
+    async tick(at: number, football: boolean | 'stats' = false) {
       fakes.now = at;
-      const r = await fetch(`${url}/cdn-cgi/local/scheduled?time=${at}&cron=${football ? encodeURIComponent('*/2 * * * *') : '*+*+*+*+*'}`);
+      const r = await fetch(`${url}/cdn-cgi/local/scheduled?time=${at}&cron=${football === 'stats' ? encodeURIComponent('13 * * * *') : football ? encodeURIComponent('*/2 * * * *') : '*+*+*+*+*'}`);
       const text = await r.text();
       if (!r.ok || !/ok/i.test(text)) throw new Error(`cron failed: ${r.status} ${text}\n${log.slice(-3000)}`);
     },

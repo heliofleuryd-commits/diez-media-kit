@@ -135,6 +135,9 @@ export class Fakes {
     }
     if (path === '/token' && body.includes('code=yt')) return send({ access_token: 'yt-access', refresh_token: 'yt-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube' });
     if (path === '/token' && body.includes('refresh_token=yt-refresh')) return this.ytTokenDead ? send({ error: 'invalid_grant' }, 400) : send({ access_token: 'yt-access', expires_in: 3600 });
+    if (path === '/analytics/v2/reports') { const p = url.searchParams, ids = (p.get('filters') ?? '').replace('video==', '').split(',');
+      return send(p.get('dimensions') === 'video' ? { columnHeaders: ['video', 'views', 'averageViewPercentage'].map(name => ({ name })), rows: ids.map(id => [id, 1234, 71.5]) }
+        : { columnHeaders: ['elapsedVideoTimeRatio', 'audienceWatchRatio', 'relativeRetentionPerformance'].map(name => ({ name })), rows: [[0.01, 1.2, 0.6], [0.02, 0.9, 0.5]] }); }
     if (path.includes('/youtube/v3/')) return this.youtube(q, s, url, path, Buffer.concat(chunks), send);
     if (path === '/token') return send({ access_token: 'drive-access', refresh_token: 'drive-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file' });
     if (path === '/upload/drive/v3/files') {

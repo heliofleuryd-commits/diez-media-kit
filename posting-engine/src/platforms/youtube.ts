@@ -6,6 +6,8 @@ import { askToken, download, downloadRange, googleCallback, DriveError } from '.
 import { ownCount, type Platform } from './types.ts';
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube';
+/** Read-only numbers and the retention curve, for Diez Content Studio. Asked for at sign-in; posting works without it. */
+const ANALYTICS = 'https://www.googleapis.com/auth/yt-analytics.readonly';
 const TAGS = ['gta 6', 'gta vi', 'grand theft auto 6', 'gta 6 secrets', 'gta 6 tips', 'vice city', 'rockstar games', 'shorts'];
 const FOOTBALL_TAGS = ['football', 'soccer', 'football stories', 'football history', 'football shorts', 'shorts'];
 /** Cloudflare refuses to send more than 100 MB in one request. YouTube wants multiples of 256 KB. */
@@ -22,7 +24,7 @@ export async function youtubeConnectUrl(run: Run) {
   const state = `${isFootball(env) ? 'ball-' : ''}yt-${randomToken()}`;
   await run.batch([putSetting(run, 'youtube_state', `${state}.${Date.now() + 10 * MIN}`)]);
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: googleCallback(env), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent select_account', state,
+    client_id: env.GOOGLE_CLIENT_ID, redirect_uri: googleCallback(env), response_type: 'code', scope: `${SCOPE} ${ANALYTICS}`, access_type: 'offline', prompt: 'consent select_account', state,
   })}`;
 }
 
@@ -47,6 +49,7 @@ export async function finishYoutube(run: Run, code: string, state: string) {
 }
 
 let cached: { token: string; until: number; for: string } | null = null;
+export const youtubeToken = (run: Run) => token(run);
 async function token(run: Run): Promise<string> {
   const boxed = await getSetting(run, 'youtube_refresh');
   if (!boxed) throw new Error('YouTube is not connected.');

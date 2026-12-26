@@ -44,6 +44,8 @@ export interface Env {
 export type Space = 'gaming' | 'football';
 /** Gaming's cron line. Football runs on the two others (even and odd minutes, as Cloudflare merges two lines that mean the same), so it has its own free allowance each minute. */
 export const GAMING_CRON = '* * * * *';
+/** Once an hour: the numbers of every post, for the analytics app (stats.ts). */
+export const STATS_CRON = '13 * * * *';
 
 /** Everything reads run.env, so the football side is the same code looking at another database and other accounts. */
 export function spaceEnv(env: Env, space: Space): Env {
