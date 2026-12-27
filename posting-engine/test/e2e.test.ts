@@ -729,6 +729,10 @@ describe('posting engine', () => {
     assert.ok(posts.some((p: any) => p.file_name === 'OLDIE 1.mp4' && p.platform === 'instagram' && p.status === 'posted'), JSON.stringify(posts.slice(0, 3)));
     assert.ok(posts.every((p: any) => !/ RE\.mp4$/.test(p.file_name)), 'no remakes');
     assert.ok(names.size <= 10, `${names.size} videos`);
+    const far = (await w.call(`earlier?before=${at + 4 * DAY}&skip=500`)).data;
+    assert.deepEqual([far.posts.length, far.videos, far.more], [0, 0, false], 'paging past the end gives nothing');
+    const page2 = (await w.call(`earlier?before=${at + 4 * DAY}&skip=10`)).data;
+    assert.ok(page2.posts.every((p: any) => !names.has(p.file_name.replace(/ \d+\.mp4$/, ''))), 'the next page has other videos');
     assert.deepEqual((await w.call('earlier')).data.posts.filter((p: any) => p.published_at > Date.now() - 3 * DAY), [], 'by default nothing from the last three days');
   });
 

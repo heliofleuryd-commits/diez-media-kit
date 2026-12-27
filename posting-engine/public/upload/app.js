@@ -56,7 +56,7 @@ function toast(text) {
 const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let state = null;
-let earlier = null; // Older videos, loaded when asked for on Home
+let earlier = null, earlierSeen = 0, earlierMore = true; // Older videos, loaded ten at a time when asked for on Home
 const withEarlier = s => { if (earlier?.length) { const have = new Set(s.posts.map(p => p.id)); s.posts = [...earlier.filter(p => !have.has(p.id)), ...s.posts]; } return s; };
 
 // ---- Dialog ----
@@ -981,10 +981,10 @@ function renderHome() {
   const later = new Map(), first = addDays(today, -3);
   for (const p of shown) { const d = dayOf(p); if (d > day && ON_WAY.includes(p.status)) later.set(d, [...(later.get(d) ?? []), p]); }
   const before = isToday ? shown.filter(p => p.status === 'posted' && dayOf(p) < today && dayOf(p) >= first) : [], list = split('day', onDay);
-  const old = isToday && earlier ? cards(shown.filter(p => p.status === 'posted' && dayOf(p) < first && kindOf(p) === 'new'), videos).slice(0, 10) : [];
+  const old = isToday && earlier ? cards(shown.filter(p => p.status === 'posted' && dayOf(p) < first && kindOf(p) === 'new'), videos) : [];
   const loadEarlier = async e => {
     e.target.disabled = true; e.target.textContent = 'Loading…';
-    try { earlier = (await api('earlier')).posts; withEarlier(state); renderHome(); }
+    try { const more = await api(`earlier?skip=${earlierSeen}`); earlier = [...(earlier ?? []), ...more.posts]; earlierSeen += more.videos; earlierMore = more.more; withEarlier(state); renderHome(); }
     catch (err) { e.target.disabled = false; e.target.textContent = `${err.message} Tap to try again.`; }
   };
 
@@ -1016,7 +1016,7 @@ function renderHome() {
     waits > 0 && next && (!platform || platform === 'facebook') && h('p', { class: 'dim' }, `${plural(waits, 'video')} will also go on Facebook, once the best version is known.`),
     before.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Last 3 days'), split('before', before)),
     old.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Before that'), old.map(c => h('div', { class: 'older' }, h('p', { class: 'dim num' }, dayName(dayOf(c.g.reduce((a, b) => (b.published_at ?? 0) > (a.published_at ?? 0) ? b : a)), today)), dayCard(c)))),
-    isToday && !homeShow.kind && (earlier ? old.length === 0 && h('p', { class: 'dim' }, 'No earlier videos to show.') : h('button', { class: 'btn big', onclick: loadEarlier }, 'Show the 10 videos before that')),
+    isToday && homeShow.kind !== 'repost' && (earlierMore ? h('button', { class: 'btn big primary', onclick: loadEarlier }, earlier ? 'Show 10 more videos' : 'Show 10 earlier videos') : h('p', { class: 'dim' }, old.length ? 'That is every video Diez Studio has posted.' : 'No earlier videos to show.')),
     state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'))),
   ].flat().filter(Boolean));
   if (homeFresh) $('day-list').querySelectorAll(':scope > *').forEach((el, i) => el.style.setProperty('--i', i));
