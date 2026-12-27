@@ -798,7 +798,7 @@ function headline(g) {
   return [last ? `Done at ${soon(last)}` : g.every(p => ['cancelled', 'skipped'].includes(p.status)) ? 'Cancelled' : 'Nothing went out'];
 }
 const face = g => { const t = order(g).find(p => p.thumb)?.thumb ?? g.find(p => p.thumb)?.thumb; return t ? picture(thumbUrl(t)) : h('span', { class: 'pic' }, icon('film')); };
-const homeShow = { platform: '', kind: '', day: '', month: '' }; // '' is everything, for the day it is today, and for the month the one of that day
+const homeShow = { platform: 'instagram', kind: 'new', day: '', month: '' }; // Opens on new Instagram posts. '' is everything, for the day it is today, and for the month the one of that day
 const KINDS = { new: 'New', repost: 'Reposts' }, unfolded = new Set();
 const dayOf = p => { const t = p.published_at ?? p.due_at; return t ? toInput(t).slice(0, 10) : ''; };
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
