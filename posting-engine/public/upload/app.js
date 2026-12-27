@@ -1040,6 +1040,11 @@ function best(ig) {
   const top = [...live].sort((x, y) => (y[by] ?? 0) - (x[by] ?? 0))[0];
   return live.length > 1 && top[by] > 0 ? top : null;
 }
+/** Live versions by how they do on Instagram, then the rest in version order. */
+function ranked(ig) {
+  const top = best(ig), by = ig.some(p => p.status === 'posted' && p.views != null) ? 'views' : 'likes', live = p => p.status === 'posted';
+  return [...ig].sort((x, y) => (y === top) - (x === top) || live(y) - live(x) || (live(x) ? (y[by] ?? -1) - (x[by] ?? -1) : 0));
+}
 const score = p => p.views != null ? `${p.views.toLocaleString('en-GB')} views` : p.likes != null ? `${p.likes.toLocaleString('en-GB')} likes and comments` : '';
 /** The Facebook and YouTube posts of this same version. */
 const twins = (g, p) => g.filter(o => o !== p && o.platform !== 'instagram' && o.file_name === p.file_name && !['waiting', 'cancelled', 'skipped'].includes(o.status));
@@ -1065,6 +1070,7 @@ function renderVideo(arg) {
     steps.flatMap((t, i) => [icon('next'), i < steps.length - 1 ? h('button', { class: 'link', onclick: () => showTab(`video=${id}`) }, t) : h('span', { 'aria-current': 'page' }, t)]));
   if (!g) return $('video').replaceChildren(trail(name), h('div', { class: 'card empty' }, state ? 'This video is older than 3 days, so it is no longer in the list.' : 'Loading…'));
   const ig = g.filter(p => p.platform === 'instagram').sort((x, y) => (verNo(x) ?? 0) - (verNo(y) ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
+  const bestLabel = ig.some(p => ON_WAY.includes(p.status)) ? 'Doing best on Instagram' : 'Best on Instagram';
 
   const one = g.find(p => p.id === post);
   if (one) {
@@ -1073,7 +1079,7 @@ function renderVideo(arg) {
     return $('video').replaceChildren(...[
       trail(name, ver(one)),
       h('div', { class: 'card one' }, one.thumb ? picture(thumbUrl(one.thumb)) : h('span', { class: 'pic' }, icon('film')),
-        h('h2', {}, ver(one)), one === top && h('span', { class: 'chip best' }, 'Best on Instagram'), score(one) && h('p', { class: 'dim num' }, score(one)),
+        h('h2', {}, ver(one)), one === top && h('span', { class: 'chip best' }, bestLabel), score(one) && h('p', { class: 'dim num' }, `${score(one)}${one.platform === 'instagram' ? ' on Instagram' : ''}`),
         all.filter(p => p.permalink).map(p => h('a', { class: `btn big ${p === one ? 'primary' : ''}`, href: p.permalink, target: '_blank', rel: 'noreferrer' }, `Open on ${PLATFORM[p.platform]}`)),
         one.video && h('a', { class: 'btn big', href: `https://drive.google.com/file/d/${encodeURIComponent(one.video)}/view`, target: '_blank', rel: 'noreferrer' }, 'Open in Google Drive'),
         h('button', { class: 'btn big', onclick: () => copyCaption(one.id) }, 'Copy caption')),
@@ -1081,16 +1087,17 @@ function renderVideo(arg) {
   }
 
   const row = p => {
-    const [label, tone] = STATUS[p.status], went = twins(g, p);
+    const [label, tone] = STATUS[p.status], wrong = twins(g, p).filter(o => FAILED.includes(o.status)); // YouTube and Facebook only show here when something is wrong; the version's own page has them
     return h('li', {}, h('a', { class: `ver ${p === top ? 'lead' : ''}`, href: `#video=${id}/${p.id}` }, p.thumb ? picture(thumbUrl(p.thumb)) : h('span', { class: 'pic' }, icon('film')),
-      h('div', {}, h('h3', {}, ver(p)), h('p', { class: 'dim num' }, p.status === 'posted' ? score(p) || `Live since ${soon(p.published_at)}` : [h('span', { class: `status ${tone}` }, label), ON_WAY.includes(p.status) && p.due_at ? `, ${soon(p.due_at)}` : ''])),
-      h('div', { class: 'chips' }, p === top && h('span', { class: 'chip best' }, 'Best'), went.map(o => h('span', { class: `chip ${o.status === 'posted' ? 'good' : FAILED.includes(o.status) ? 'bad' : ''}` }, PLATFORM[o.platform]))), icon('next')));
+      h('div', {}, h('h3', {}, ver(p)), h('p', { class: 'dim num' }, p.status === 'posted' ? score(p) ? `${score(p)} on Instagram` : `Live since ${soon(p.published_at)}` : [h('span', { class: `status ${tone}` }, label), ON_WAY.includes(p.status) && p.due_at ? `, ${soon(p.due_at)}` : '']),
+        (p === top || wrong.length > 0) && h('div', { class: 'chips' }, p === top && h('span', { class: 'chip best' }, bestLabel), wrong.map(o => h('span', { class: 'chip bad' }, `${PLATFORM[o.platform]} failed`)))), icon('next')));
   };
   const shown = new Set(ig.flatMap(p => twins(g, p))), rest = g.filter(p => p.platform !== 'instagram' && !shown.has(p) && !['cancelled', 'skipped'].includes(p.status)), left = g.filter(p => OPEN.includes(p.status));
   $('video').replaceChildren(...[
     trail(name),
     h('button', { class: 'card vid open-vid', 'aria-label': `Close ${name}`, onclick: () => showTab(from) }, face(g), h('div', {}, h('h2', {}, name), h('p', { class: 'dim num' }, headline(g)), progress(g)), icon('down')),
-    ig.length > 0 && h('ul', { class: 'card vers' }, [top, ...ig.filter(p => p !== top)].filter(Boolean).map(row)),
+    top && h('div', {}, h('h2', { class: 'sub' }, 'Best on Instagram first'), top.views == null && h('p', { class: 'dim' }, 'Ranked by likes and comments. Instagram views can\'t be read yet.')),
+    ig.length > 0 && h('ul', { class: 'card vers' }, ranked(ig).map(row)),
     rest.length > 0 && h('ul', { class: 'card list' }, rest.map(postRow)),
     left.length > 1 && h('button', { class: 'btn', onclick: () => ask({ text: `Cancel everything left for ${name}?`, ok: 'Cancel all', onOk: async () => {
       if (named) for (const p of left) await api('cancel', { id: p.id }); // Its batches can hold other videos too
