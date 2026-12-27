@@ -497,6 +497,19 @@ export async function stats(run: Run, days: number) {
   return { now: run.now, since, posts, failed, igViews: Boolean(views) };
 }
 
+/** The ten original videos (no remakes) that went out before the three days Home already shows, with all their posts. */
+export async function earlier(run: Run, before = run.now - 3 * DAY) {
+  const rows = await run.all<{ file_name: string; published_at: number }>(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
+      b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
+    FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
+    WHERE p.dry_run = ?1 AND p.status = 'posted' AND p.published_at <= ?2 AND p.published_at > ?3
+    ORDER BY p.published_at DESC LIMIT 1500`, isDry(run.env) ? 1 : 0, before, before - 120 * DAY);
+  const name = (file: string) => { const m = file.replace(/\.[^.]+$/, '').match(/^(.*\S)\s+(\d+)(?:\s+(\D+))?$/); return m ? { name: m[1] + (m[3] ? ` ${m[3].trim()}` : ''), repost: /^re$/i.test(m[3]?.trim() ?? '') } : { name: file, repost: false }; };
+  const keep = new Set<string>();
+  for (const r of rows) { const n = name(r.file_name); if (!n.repost && keep.size < 10) keep.add(n.name); }
+  return { posts: rows.filter(r => { const n = name(r.file_name); return !n.repost && keep.has(n.name); }) };
+}
+
 export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [

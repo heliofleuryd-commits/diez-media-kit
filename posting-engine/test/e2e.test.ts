@@ -717,6 +717,21 @@ describe('posting engine', () => {
     assert.equal(f.media.length, before);
   });
 
+  test('Home can load the ten original videos from before the last three days, without remakes', async () => {
+    const at = slot() + 12 * DAY, old = video('OLDIE', 2), id = f.folder('REDO', root);
+    const re = { id, files: [f.add(id, 'REDO 1 RE.mp4', mp4({ seed: ++seed % 250, seconds: 60, size: 100_000 + seed }))], caption: 'REDO title\n\n#gta6' };
+    f.add(id, 'thumb.jpg', new Uint8Array(5000).fill(7), 'image/jpeg'); f.add(id, 'caption.txt', 'REDO title\n\n#gta6', 'text/plain');
+    assert.equal((await plan(old, at)).status, 200);
+    assert.equal((await plan(re, at + 30 * MIN)).status, 200);
+    await run(at - 27 * MIN, at + 120 * MIN);
+    assert.ok((await w.call(`earlier?before=${at - DAY}`)).data.posts.every((p: any) => !p.file_name.startsWith('OLDIE')), 'only what went out before the given moment');
+    const { posts } = (await w.call(`earlier?before=${at + 4 * DAY}`)).data, names = new Set(posts.map((p: any) => p.file_name.replace(/ \d+\.mp4$/, '')));
+    assert.ok(posts.some((p: any) => p.file_name === 'OLDIE 1.mp4' && p.platform === 'instagram' && p.status === 'posted'), JSON.stringify(posts.slice(0, 3)));
+    assert.ok(posts.every((p: any) => !/ RE\.mp4$/.test(p.file_name)), 'no remakes');
+    assert.ok(names.size <= 10, `${names.size} videos`);
+    assert.deepEqual((await w.call('earlier')).data.posts.filter((p: any) => p.published_at > Date.now() - 3 * DAY), [], 'by default nothing from the last three days');
+  });
+
   test('no token in the logs, and the fakes saw nothing unexpected', async () => {
     const all = w.log() + JSON.stringify((await w.call('state')).data);
     for (const secret of ['system-token', 'page-token', 'drive-access', 'csecret', 'yt-access', 'yt-refresh']) {

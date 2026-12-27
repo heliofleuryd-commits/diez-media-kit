@@ -10,7 +10,7 @@ import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } fro
 import { readStats } from './winner.ts';
 import { statsLane } from './stats.ts';
 import { respread } from './oneoff.ts';
-import { cancelBatch, cancelPost, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
+import { cancelBatch, cancelPost, earlier, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -82,6 +82,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST idea-delete': await deleteIdea(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
     case 'GET version': return json({ build: env.VERSION?.id ?? '' }); // Asks nothing of the database, so the app can update itself while that rests
     case 'GET state': return json(await state(run));
+    case 'GET earlier': return json(await earlier(run, Number(url.searchParams.get('before')) || undefined));
     case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
     // What the hourly stats run has saved so far: counts only, to check it works
     case 'GET stats-saved': return json({

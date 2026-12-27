@@ -56,6 +56,8 @@ function toast(text) {
 const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let state = null;
+let earlier = null; // Older videos, loaded when asked for on Home
+const withEarlier = s => { if (earlier?.length) { const have = new Set(s.posts.map(p => p.id)); s.posts = [...earlier.filter(p => !have.has(p.id)), ...s.posts]; } return s; };
 
 // ---- Dialog ----
 /** Runs onOk when confirmed; an error it throws is shown and keeps the dialog open. Without onOk there is just one button. */
@@ -707,7 +709,7 @@ async function refresh() {
   tick();
   const same = JSON.stringify({ ...s, now: 0, stale });
   if (same === lastState) return; // Keeps focus and scroll where they are
-  lastState = same; state = s;
+  lastState = same; state = withEarlier(s);
   $('loading')?.remove();
   if (s.driveError) drive = { error: s.driveError };
   renderConns();
@@ -979,6 +981,12 @@ function renderHome() {
   const later = new Map(), first = addDays(today, -3);
   for (const p of shown) { const d = dayOf(p); if (d > day && ON_WAY.includes(p.status)) later.set(d, [...(later.get(d) ?? []), p]); }
   const before = isToday ? shown.filter(p => p.status === 'posted' && dayOf(p) < today && dayOf(p) >= first) : [], list = split('day', onDay);
+  const old = isToday && earlier ? cards(shown.filter(p => p.status === 'posted' && dayOf(p) < first && kindOf(p) === 'new'), videos).slice(0, 10) : [];
+  const loadEarlier = async e => {
+    e.target.disabled = true; e.target.textContent = 'Loading…';
+    try { earlier = (await api('earlier')).posts; withEarlier(state); renderHome(); }
+    catch (err) { e.target.disabled = false; e.target.textContent = `${err.message} Tap to try again.`; }
+  };
 
   const ofDay = onDay.filter(p => !kind || kindOf(p) === kind), freshOnDay = ofDay.filter(p => kindOf(p) === 'new').length, againOnDay = ofDay.length - freshOnDay;
   const called = dayName(day, today), where = ['Today', 'Tomorrow', 'Yesterday'].includes(called) ? called.toLowerCase() : `on ${called}`;
@@ -1007,6 +1015,8 @@ function renderHome() {
     }))),
     waits > 0 && next && (!platform || platform === 'facebook') && h('p', { class: 'dim' }, `${plural(waits, 'video')} will also go on Facebook, once the best version is known.`),
     before.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Last 3 days'), split('before', before)),
+    old.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Before that'), old.map(c => h('div', { class: 'older' }, h('p', { class: 'dim num' }, dayName(dayOf(c.g.reduce((a, b) => (b.published_at ?? 0) > (a.published_at ?? 0) ? b : a)), today)), dayCard(c)))),
+    isToday && !homeShow.kind && (earlier ? old.length === 0 && h('p', { class: 'dim' }, 'No earlier videos to show.') : h('button', { class: 'btn big', onclick: loadEarlier }, 'Show the 10 videos before that')),
     state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'))),
   ].flat().filter(Boolean));
   if (homeFresh) $('day-list').querySelectorAll(':scope > *').forEach((el, i) => el.style.setProperty('--i', i));
