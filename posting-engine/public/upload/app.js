@@ -322,19 +322,25 @@ async function openBook(g) {
   renderBank(); scrollTo(0, 0);
   await open();
 }
-/** Football is posted on TikTok by hand, so the Bank also lists what is already queued, with its caption one tap away. */
-let queuedOpen = true;
-function queuedShelf() {
-  if (space !== 'football' || !state) return null;
-  const list = state.posts.filter(p => p.platform === 'instagram' && ON_WAY.includes(p.status) && (!query || found(p.video_name))).sort((x, y) => (x.due_at ?? Infinity) - (y.due_at ?? Infinity));
-  if (!list.length) return null;
-  for (const p of list) loadCaption(p.id).catch(() => {}); // Ready before the tap: an iPhone only lets a page copy right when you tap
-  return h('details', { class: 'queued', open: queuedOpen, ontoggle: e => { queuedOpen = e.target.open; } },
-    h('summary', {}, `Scheduled, captions to copy (${list.length})`),
-    h('div', { class: 'rows' }, list.map(p => h('div', { class: 'card vid' }, p.thumb ? picture(thumbUrl(p.thumb)) : h('span', { class: 'pic' }, icon('film')),
-      h('div', {}, h('h3', {}, title(p.video_name)), h('p', { class: 'dim num' }, p.due_at ? `Instagram ${when(p.due_at)}` : 'Instagram'),
-        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small primary', onclick: () => copyCaption(p.id) }, 'Copy caption'),
-          p.video && h('a', { class: 'btn small', href: `https://drive.google.com/file/d/${encodeURIComponent(p.video)}/view`, target: '_blank', rel: 'noreferrer' }, 'Open in Drive')))))));
+/** The queued posts of a video in the Bank, by version. */
+const queuedOf = g => (state?.posts ?? []).filter(p => p.platform === 'instagram' && ON_WAY.includes(p.status) && g.queued?.includes(p.video)).sort((x, y) => (x.due_at ?? 0) - (y.due_at ?? 0));
+const fileCaptions = new Map(); // Caption file in Drive -> its text
+async function loadFileCaption(id) {
+  if (!fileCaptions.has(id)) fileCaptions.set(id, (await api(`caption?id=${encodeURIComponent(id)}`)).caption);
+  return fileCaptions.get(id);
+}
+const copyFile = id => copyText(() => fileCaptions.get(id) ?? loadFileCaption(id));
+/** Every version of a video with its caption: from the queue when it is scheduled, else from its file in Drive. */
+async function copyVersions(g) {
+  const queued = queuedOf(g);
+  let free = [];
+  try {
+    if (g.left) { const v = await api(`folder?id=${encodeURIComponent(g.path.at(-1).id)}`); free = v.videos.filter(x => x.base === g.base && !x.used).map(x => ({ n: x.version, id: x.ownCaption ?? v.kits[x.base]?.captionId, note: 'Not scheduled' })); }
+  } catch (err) { return toast(err.message); }
+  const rows = [...queued.map(p => ({ n: verNo(p), post: p.id, note: when(p.due_at) })), ...free].sort((x, y) => (x.n ?? 0) - (y.n ?? 0));
+  for (const r of rows) (r.post ? loadCaption(r.post) : r.id ? loadFileCaption(r.id) : Promise.resolve()).catch(() => {}); // Ready before the tap
+  ask({ body: [h('h2', {}, title(g.base)), h('ul', { class: 'copies' }, rows.map(r => h('li', {}, h('div', {}, h('b', {}, r.n != null ? `Version ${r.n}` : 'This video'), h('p', { class: 'dim num' }, r.note)),
+    r.post || r.id ? h('button', { type: 'button', class: 'btn small', onclick: async e => { const b = e.target; if (await (r.post ? copyCaption(r.post) : copyFile(r.id))) b.textContent = 'Copied'; } }, 'Copy') : h('span', { class: 'dim' }, 'No caption'))))] });
 }
 function renderBank() {
   const mode = !bank ? 'browse' : focus ? 'focusmode' : 'shelfmode', l = bankList ?? [];
@@ -343,18 +349,28 @@ function renderBank() {
   $('bank-head').replaceChildren(...(focus ? [h('div', { class: 'backrow' }, h('button', { type: 'button', class: 'btn small back', onclick: () => setBank(true) }, icon('back'), 'Bank'),
     h('button', { type: 'button', class: 'link', onclick: () => ask({ text: `Take ${title(focus)} out of the Bank?`, body: 'For a video that is already on Instagram, posted by hand. It stays in Drive and under Folders.', ok: 'Take it out',
       onOk: async () => { const name = title(focus); await api('bank-out', { base: focus }); setBank(true); await loadBank(true); toast(`${name} is out of the Bank.`); } }) }, 'Already posted?'))] : [
-    h('div', { class: 'total' }, h('b', { class: 'num' }, bankList ? String(l.length) : '–'),
-      h('p', { class: 'dim' }, bankList ? `${l.length === 1 ? 'video' : 'videos'} not on Instagram yet · ${plural(l.reduce((n, g) => n + g.left, 0), 'version')}` : bankErr ? 'Can\'t count right now' : 'Counting what is left…')),
+    h('div', { class: 'total' }, h('b', { class: 'num' }, bankList ? String(l.filter(g => g.left > 0).length) : '–'),
+      h('p', { class: 'dim' }, bankList ? `${l.filter(g => g.left > 0).length === 1 ? 'video' : 'videos'} left to schedule · ${plural(l.reduce((n, g) => n + g.left, 0), 'version')}` : bankErr ? 'Can\'t count right now' : 'Counting what is left…')),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[true, 'Bank'], [false, 'Folders']].map(([on, label]) => h('button', { type: 'button', 'aria-pressed': String(bank === on), onclick: () => setBank(on) }, label)))]));
   if (mode !== 'shelfmode') return $('shelf').replaceChildren();
   if (!bankList) return $('shelf').replaceChildren(bankErr ? h('div', { class: 'card empty bad' }, bankErr) : h('div', { class: 'shelf', role: 'status', 'aria-label': 'Loading the bank' }, Array.from({ length: 9 }, () => h('div', { class: 'book skel' }, h('i')))));
   const hit = l.filter(g => !query || found(g.base)), top = Math.min(...l.map(g => g.path.length));
-  const line = g => h('button', { type: 'button', class: 'card vid', onclick: () => openBook(g) }, picture(`/upload/api/preview?id=${encodeURIComponent(g.face)}`),
-    h('div', {}, h('h3', {}, title(g.base)), h('p', { class: 'dim num' }, g.left === g.total ? `${plural(g.total, 'version')}, never posted` : `${g.left} of ${g.total} versions left`),
-      h('div', { class: 'chips' }, h('span', { class: 'chip num' }, `Added ${dayOnly.format(g.uploaded)}`), g.path.length > top && h('span', { class: 'chip' }, g.path.at(-1).name))), icon('next'));
+  const line = g => {
+    const queued = queuedOf(g), n = g.queued?.length ?? 0, only = g.total === 1, thumb = queued.find(p => p.thumb)?.thumb;
+    if (only && queued[0]) loadCaption(queued[0].id).catch(() => {}); // Ready before the tap: an iPhone only lets a page copy right when you tap
+    else if (only && g.captionId) loadFileCaption(g.captionId).catch(() => {});
+    const open = () => { if (g.left) openBook(g); else if (queued[0]) { const { name, repost } = nameOf(queued[0]); location.hash = `video=${encodeURIComponent(`${name}${repost ? ' RE' : ''}`)}`; } };
+    return h('div', { class: 'card book-row' }, h('button', { type: 'button', class: 'vid', onclick: open }, thumb ? picture(thumbUrl(thumb)) : g.face ? picture(`/upload/api/preview?id=${encodeURIComponent(g.face)}`) : picture(`/upload/api/preview?id=${encodeURIComponent(g.queued[0])}`),
+      h('div', {}, h('h3', {}, title(g.base)), h('p', { class: 'dim num' }, n && only ? `Scheduled${queued[0]?.due_at ? ` ${when(queued[0].due_at)}` : ''}` : n ? [g.left > 0 && `${g.left} left to schedule`, `${n} scheduled`].filter(Boolean).join(', ') : g.left === g.total ? `${plural(g.total, 'version')}, never posted` : `${g.left} of ${g.total} versions left`),
+        h('div', { class: 'chips' }, h('span', { class: 'chip num' }, `Added ${dayOnly.format(g.uploaded)}`), g.path.length > top && h('span', { class: 'chip' }, g.path.at(-1).name))), icon('next')),
+      h('div', { class: 'acts' }, !only ? h('button', { type: 'button', class: 'btn small', onclick: () => copyVersions(g) }, 'Copy captions')
+        : queued[0] ? h('button', { type: 'button', class: 'btn small', onclick: () => copyCaption(queued[0].id) }, 'Copy caption')
+        : g.captionId ? h('button', { type: 'button', class: 'btn small', onclick: () => copyFile(g.captionId) }, 'Copy caption')
+        : space === 'football' ? h('span', { class: 'dim' }, 'No caption yet') : h('button', { type: 'button', class: 'btn small', onclick: () => copyVersions(g) }, 'Copy caption'),
+        only && h('a', { class: 'btn small', href: `https://drive.google.com/file/d/${encodeURIComponent(g.queued?.[0] ?? g.face)}/view`, target: '_blank', rel: 'noreferrer' }, 'Open in Drive')));
+  };
   $('shelf').replaceChildren(...[
-    queuedShelf(),
-    !l.length && h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty'), h('p', {}, 'Every video in Drive is on Instagram or in its queue.')),
+    !l.length && h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty'), h('p', {}, 'Every video in Drive is on Instagram.')),
     l.length > 0 && !hit.length && h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing in the bank called “${query}”`)),
     hit.length > 0 && h('div', { class: 'rows' }, hit.map(line)),
   ].filter(Boolean));
@@ -739,7 +755,7 @@ async function refresh() {
   ].filter(Boolean));
 
   const groups = byVideo();
-  renderHome(); renderNews(); if (here().name === 'stats') renderStats(); if (space === 'football' && here().name === 'reels' && bank && !focus) renderBank();
+  renderHome(); renderNews(); if (here().name === 'stats') renderStats(); if (here().name === 'reels' && bank && !focus && bankList) renderBank();
   if (here().name === 'video') renderVideo(here().arg);
   // Newest first, for the videos and for the posts inside each one. A post without a time yet (Facebook, YouTube) comes after the rest, so it is the newest.
   const time = p => p.published_at ?? p.due_at ?? Infinity, last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
@@ -1069,10 +1085,11 @@ async function loadCaption(id) {
   if (!postCaptions.has(id)) postCaptions.set(id, (await api(`post-caption?id=${id}`)).caption);
   return postCaptions.get(id);
 }
-async function copyCaption(id) {
+const copyCaption = id => copyText(() => postCaptions.get(id) ?? loadCaption(id));
+async function copyText(get) {
   try {
-    const text = postCaptions.get(id) ?? await loadCaption(id);
-    try { await navigator.clipboard.writeText(text); toast('Caption copied.'); }
+    const got = get(), text = typeof got === 'string' ? got : await got;
+    try { await navigator.clipboard.writeText(text); toast('Caption copied.'); return true; }
     catch { ask({ body: [h('p', {}, 'Hold the text to copy it:'), h('p', { class: 'wrap lines' }, text)] }); }
   } catch (err) { toast(err.message); }
 }
@@ -1084,7 +1101,7 @@ function renderVideo(arg) {
   const trail = (...steps) => h('nav', { class: 'trail', 'aria-label': 'You are here' }, h('button', { class: 'link', onclick: () => showTab(from) }, back),
     steps.flatMap((t, i) => [icon('next'), i < steps.length - 1 ? h('button', { class: 'link', onclick: () => showTab(`video=${id}`) }, t) : h('span', { 'aria-current': 'page' }, t)]));
   if (!g) return $('video').replaceChildren(trail(name), h('div', { class: 'card empty' }, state ? 'This video is older than 3 days, so it is no longer in the list.' : 'Loading…'));
-  const ig = g.filter(p => p.platform === 'instagram').sort((x, y) => (verNo(x) ?? 0) - (verNo(y) ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
+  const ig = g.filter(p => p.platform === 'instagram' && !['cancelled', 'skipped'].includes(p.status)).sort((x, y) => (verNo(x) ?? 0) - (verNo(y) ?? 0) || (x.due_at ?? 0) - (y.due_at ?? 0)), top = best(ig);
   const bestLabel = ig.some(p => ON_WAY.includes(p.status)) ? 'Doing best on Instagram' : 'Best on Instagram';
 
   const one = g.find(p => p.id === post);
