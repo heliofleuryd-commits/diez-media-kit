@@ -204,6 +204,7 @@ export class Fakes {
       const j = JSON.parse(body.toString()), v = this.yt.get(j.id)!;
       v.status = j.status; v.publicAt = this.now; return send({ id: v.id, status: v.status });
     }
+    if (path === '/youtube/v3/playlistItems') return send({ items: [] });
     if (path === '/youtube/v3/videos') {
       const v = this.yt.get(url.searchParams.get('id')!);
       return send({ items: v ? [{ status: { uploadStatus: 'uploaded', ...v.status }, processingDetails: { processingStatus: ++v.polls > 2 ? 'succeeded' : 'processing' } }] : [] });

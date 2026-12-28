@@ -151,6 +151,24 @@ export async function videoStats(run: Run, ids: string[]) {
   return (items ?? []).filter(v => v.statistics).map(v => ({ id: v.id, views: Number(v.statistics!.viewCount ?? 0), likes: Number(v.statistics!.likeCount ?? 0) + Number(v.statistics!.commentCount ?? 0) }));
 }
 
+const seconds = (iso = '') => { const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso); return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : null; };
+/** 50 of the channel's own public uploads, newest first, with their live numbers. Two requests. */
+export async function channelPage(run: Run, after: string) {
+  const key = await token(run), list = `UU${run.env.YT_CHANNEL_ID.slice(2)}`;
+  const l = await call<{ items?: { contentDetails: { videoId: string } }[]; nextPageToken?: string }>(run, key, `/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${list}${after ? `&pageToken=${encodeURIComponent(after)}` : ''}`);
+  const ids = (l.items ?? []).map(i => i.contentDetails.videoId);
+  if (!ids.length) return { rows: [], next: '' };
+  const { items } = await call<{ items?: { id: string; snippet: { title: string; description?: string; publishedAt: string }; status?: { privacyStatus?: string }; contentDetails?: { duration?: string }; statistics?: { viewCount?: string; likeCount?: string; commentCount?: string } }[] }>(
+    run, key, `/youtube/v3/videos?part=snippet,status,contentDetails,statistics&id=${ids.map(encodeURIComponent).join(',')}`);
+  const n = (v?: string) => v === undefined ? null : Number(v);
+  return {
+    next: l.nextPageToken ?? '',
+    rows: (items ?? []).map(v => ({ v, sec: seconds(v.contentDetails?.duration) })).filter(({ v, sec }) => v.status?.privacyStatus === 'public' && sec !== null && sec <= 180)
+      .map(({ v, sec }) => ({ code: v.id, title: v.snippet.title, text: (v.snippet.description ?? '').slice(0, 600), link: `https://www.youtube.com/shorts/${v.id}`, at: Date.parse(v.snippet.publishedAt), seconds: sec,
+        views: n(v.statistics?.viewCount), likes: n(v.statistics?.likeCount), comments: n(v.statistics?.commentCount) })),
+  };
+}
+
 export const youtube: Platform = {
   label: 'YouTube',
   maxAgeMs: 365 * DAY, // A private video stays

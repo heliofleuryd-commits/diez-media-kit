@@ -714,6 +714,9 @@ describe('posting engine', () => {
     await w.tick(at + 60 * MIN, 'stats'); // The same day again adds no rows
     const again = (await w.call('stats-saved')).data;
     assert.equal(again.stats.rows, s.stats.rows);
+    const ball = (await w.call('stats-saved', undefined, { cookie: 'admin_token=good.admin.token; diez_space=football' })).data; // Football's side also saves every reel of the account
+    assert.ok(ball.channel.some((c: any) => c.platform === 'instagram' && c.rows > 0), JSON.stringify(ball));
+    assert.equal(ball.settings.channel_instagram_error, undefined);
     assert.equal(f.media.length, before);
   });
 
