@@ -413,6 +413,7 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .dayline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .dayline span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #day-list { scroll-margin-top: 84px; }
 /* Bank: one row a video */
+.queued { margin-bottom: 18px; } .queued summary { cursor: pointer; padding: 8px 0; font-size: 14px; font-weight: 700; color: var(--dim); } .queued .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .rows { display: grid; gap: 10px; } .rows .vid { width: 100%; border: 0; text-align: left; } #reels .rows .vid .pic { width: 52px; height: 72px; border-radius: 10px; }
 .backrow { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 

@@ -322,6 +322,20 @@ async function openBook(g) {
   renderBank(); scrollTo(0, 0);
   await open();
 }
+/** Football is posted on TikTok by hand, so the Bank also lists what is already queued, with its caption one tap away. */
+let queuedOpen = true;
+function queuedShelf() {
+  if (space !== 'football' || !state) return null;
+  const list = state.posts.filter(p => p.platform === 'instagram' && ON_WAY.includes(p.status) && (!query || found(p.video_name))).sort((x, y) => (x.due_at ?? Infinity) - (y.due_at ?? Infinity));
+  if (!list.length) return null;
+  for (const p of list) loadCaption(p.id).catch(() => {}); // Ready before the tap: an iPhone only lets a page copy right when you tap
+  return h('details', { class: 'queued', open: queuedOpen, ontoggle: e => { queuedOpen = e.target.open; } },
+    h('summary', {}, `Scheduled, captions to copy (${list.length})`),
+    h('div', { class: 'rows' }, list.map(p => h('div', { class: 'card vid' }, p.thumb ? picture(thumbUrl(p.thumb)) : h('span', { class: 'pic' }, icon('film')),
+      h('div', {}, h('h3', {}, title(p.video_name)), h('p', { class: 'dim num' }, p.due_at ? `Instagram ${when(p.due_at)}` : 'Instagram'),
+        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn small primary', onclick: () => copyCaption(p.id) }, 'Copy caption'),
+          p.video && h('a', { class: 'btn small', href: `https://drive.google.com/file/d/${encodeURIComponent(p.video)}/view`, target: '_blank', rel: 'noreferrer' }, 'Open in Drive')))))));
+}
 function renderBank() {
   const mode = !bank ? 'browse' : focus ? 'focusmode' : 'shelfmode', l = bankList ?? [];
   $('reels').classList.remove('browse', 'focusmode', 'shelfmode'); $('reels').classList.add(mode);
@@ -339,6 +353,7 @@ function renderBank() {
     h('div', {}, h('h3', {}, title(g.base)), h('p', { class: 'dim num' }, g.left === g.total ? `${plural(g.total, 'version')}, never posted` : `${g.left} of ${g.total} versions left`),
       h('div', { class: 'chips' }, h('span', { class: 'chip num' }, `Added ${dayOnly.format(g.uploaded)}`), g.path.length > top && h('span', { class: 'chip' }, g.path.at(-1).name))), icon('next'));
   $('shelf').replaceChildren(...[
+    queuedShelf(),
     !l.length && h('div', { class: 'card empty' }, icon('check'), h('h2', {}, 'The bank is empty'), h('p', {}, 'Every video in Drive is on Instagram or in its queue.')),
     l.length > 0 && !hit.length && h('div', { class: 'card empty' }, icon('search'), h('h2', {}, `Nothing in the bank called “${query}”`)),
     hit.length > 0 && h('div', { class: 'rows' }, hit.map(line)),
@@ -724,7 +739,7 @@ async function refresh() {
   ].filter(Boolean));
 
   const groups = byVideo();
-  renderHome(); renderNews(); if (here().name === 'stats') renderStats();
+  renderHome(); renderNews(); if (here().name === 'stats') renderStats(); if (space === 'football' && here().name === 'reels' && bank && !focus) renderBank();
   if (here().name === 'video') renderVideo(here().arg);
   // Newest first, for the videos and for the posts inside each one. A post without a time yet (Facebook, YouTube) comes after the rest, so it is the newest.
   const time = p => p.published_at ?? p.due_at ?? Infinity, last = g => Math.max(...g.map(p => p.published_at ?? p.due_at ?? 0));
