@@ -518,7 +518,7 @@ export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
-        b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
+        p.platform = 'instagram' AND p.unique_key LIKE '%ig:%:%' AS again, b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
       FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 1500`, dry, run.now - 3 * DAY),

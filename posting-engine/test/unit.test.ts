@@ -7,6 +7,8 @@ import { probe } from '../src/mp4.ts';
 import { readStatus } from '../src/platforms/facebook.ts';
 import { toMetaError } from '../src/meta.ts';
 import { mp4 } from './fakes.ts';
+// @ts-ignore: plain JavaScript, as the page loads it
+import { slotGrid } from '../public/upload/slots.js';
 
 const iso = (s: string) => new Date(parseSpain(s)).toISOString();
 
@@ -90,4 +92,31 @@ test('YouTube texts: first line is the title, tags stay under the limit', () => 
   assert.ok(long.title.length <= 100 && long.title.endsWith('…'));
   assert.ok(long.tags.join('').length + long.tags.length * 3 <= 480);
   assert.match(long.description, /#Shorts$/);
+});
+
+test('slot grid: every row adds up to 50, and no more is called free than the 24-hour limit takes', () => {
+  const at = (s: string) => parseSpain(s), days = ['2026-12-29', '2026-12-30', '2026-12-31'].map((day, i) => ({ day, open: at(`${day}T10:00`), end: at(`${['2026-12-30', '2026-12-31', '2027-01-01'][i]}T00:00`) }));
+  const put = (start: string, n: number, kind: string, gap = 1) => Array.from({ length: n }, (_, i) => ({ t: at(start) + i * gap * 60_000, day: start.slice(0, 10), kind }));
+  const total = (r: any) => r.trial + r.repost + r.new + r.free + r.held;
+  // An evening of 50, then nothing: the next day opens as those posts turn a day old
+  let g = slotGrid(put('2026-12-29T21:00', 50, 'new'), days, at('2026-12-29T09:00'), 50);
+  assert.deepEqual(g[0], { day: '2026-12-29', trial: 0, repost: 0, new: 50, free: 0, held: 0, from: null });
+  assert.equal(g[1].free, 50); assert.equal(g[1].from, at('2026-12-30T21:00'));
+  assert.equal(g[2].free, 50); assert.equal(g[2].from, null);
+  // Late posts today and an early full day tomorrow leave less than the day's own count says
+  g = slotGrid([...put('2026-12-29T23:30', 30, 'new'), ...put('2026-12-30T10:00', 10, 'trial'), ...put('2026-12-31T10:00', 15, 'repost'), ...put('2026-12-31T11:00', 25, 'new')], days, at('2026-12-29T09:00'), 50);
+  assert.deepEqual([g[0].free, g[0].held], [20, 0]);
+  assert.deepEqual([g[1].trial, g[1].free, g[1].held], [10, 20, 20]); // 10 before 23:30, 10 after
+  assert.ok(g.every(r => total(r) === 50));
+  g = slotGrid([...put('2026-12-29T23:30', 30, 'new'), ...put('2026-12-31T00:00', 50, 'repost')], days, at('2026-12-29T09:00'), 50);
+  assert.deepEqual([g[1].free, g[1].held, total(g[1])], [0, 50, 50]);
+  // Checked against trying every order on small random days
+  let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    const H = 3_600_000, start = at('2026-12-29T00:00'), posts = Array.from({ length: rnd(9) }, () => { const t = start + rnd(72) * H; return { t, day: toSpain(t).slice(0, 10), kind: 'new' }; });
+    if (peak24h([], posts.map(p => p.t)) > 3) continue;
+    const r = slotGrid(posts, days, 0, 3)[1], hours = Array.from({ length: 14 }, (_, i) => days[1].open + i * H);
+    const most = (from: number, have: number[]): number => { let m = have.length; for (let i = from; i < hours.length && m < 3; i++) if (peak24h(posts.map(p => p.t), [...have, hours[i]]) <= 3) m = Math.max(m, most(i, [...have, hours[i]])); return m; };
+    assert.equal(r.free, Math.min(most(0, []), 3 - r.new));
+  }
 });

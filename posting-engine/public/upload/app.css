@@ -452,3 +452,10 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 @media (max-width: 680px) { .top h1 { font-size: 18px; } .space button { width: 34px; height: 34px; } }
 
+
+/* The slot grid on Home */
+.slots .card { padding: 4px 16px 12px; } .slots summary.card { padding: 14px 16px; }
+.slots table { width: 100%; border-collapse: collapse; font-size: 14px; } .slots th, .slots td { height: 42px; padding: 0 4px; text-align: right; font-weight: 600; } .slots thead th { height: 36px; font-size: 12px; color: var(--dim); }
+.slots tbody tr { border-top: 1px solid var(--line); } .slots th:first-child { padding-left: 0; text-align: left; } .slots tbody button { width: 100%; min-height: 42px; padding: 0; border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; } .slots .today button { font-weight: 800; }
+.slots .zero { color: var(--dim); } .slots .sum { color: var(--dim); white-space: nowrap; } .slots .sum b { color: var(--text); } .slots .free { color: var(--good); } .slots td b { font-size: 15px; font-weight: 800; } .slots td small { display: block; font-size: 11px; line-height: 1.2; color: var(--dim); white-space: nowrap; } .slots table + p { padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+@media (max-width: 680px) { .slots table { font-size: 13px; } .slots th, .slots td { padding: 0 2px; } .slots .card { padding: 4px 14px 12px; } .slots summary.card { padding: 14px; } .slots thead th { font-size: 11px; } }
