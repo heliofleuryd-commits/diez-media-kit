@@ -529,6 +529,26 @@ describe('posting engine', () => {
     await w.call('youtube-auto', { on: false });
   });
 
+  test('YouTube: a cancelled version goes there again when it is scheduled again, one still queued there does not', async () => {
+    // The test before this one ends with YouTube switched off or signed out
+    const s = await fetch(`${w.url}/upload/oauth/youtube/start`, { redirect: 'manual', headers: { cookie: 'admin_token=good.admin.token' } }), to = new URL(s.headers.get('location')!);
+    f.ytChannel = 'YTGAMING';
+    assert.equal((await fetch(`${to.searchParams.get('redirect_uri')}?code=yt&state=${to.searchParams.get('state')}`)).status, 200);
+    assert.equal((await w.call('youtube-auto', { on: true })).status, 200);
+    const v = video('YTAGAIN', 2), at = slot();
+    assert.equal((await plan(v, at)).data.youtube, 2);
+    await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
+    assert.equal(await statuses(v), 'f:cancelled i:cancelled i:cancelled y:cancelled y:cancelled');
+    assert.equal((await plan(v, at)).data.youtube, 2, 'both again');
+    const open = async (platform: string) => (await posts(v)).filter((p: any) => p.platform === platform && p.status === 'scheduled');
+    assert.equal((await open('youtube')).length, 2);
+    for (const p of await open('instagram')) await w.call('cancel', { id: p.id });
+    await w.call('cancel', { id: (await open('youtube')).find((p: any) => p.version === 1).id });
+    assert.equal((await plan(v, at)).data.youtube, 1, 'only the version that is no longer queued on YouTube');
+    assert.deepEqual((await open('youtube')).map((p: any) => p.version).sort(), [1, 2]);
+    for (const id of new Set((await posts(v)).map((p: any) => p.batch_id))) await w.call('cancel-batch', { id });
+  });
+
   test('YouTube on its own: many versions, each at its own time and title, without Instagram', async () => {
     const v = video('YTONLY', 4), at = slot(), before = f.media.length;
     const item = (i: number, min: number, caption = `Title ${i}\n\n#gta6`) => ({ fileId: v.files[i].id, at: toSpain(at + min * MIN), caption });
@@ -603,6 +623,32 @@ describe('posting engine', () => {
     assert.equal(said('bad').length, 0);
     assert.match(said('report')[0].url, /^\/upload#video=/);
     await w.call('youtube-auto', { on: false });
+
+    // YouTube on its own: one message when all of them are out, called after the video and not after the Drive folder
+    const yt = async (v: V, start: number, gap: number) => assert.equal((await w.call('youtube-schedule', { folderId: v.id, name: 'FOLDER', items: v.files.map((x, i) => ({ fileId: x.id, at: toSpain(start + i * gap * MIN), caption: `${x.name} title` })) })).status, 200);
+    const tube = video('TUBE', 4), atY = slot(), tubes = () => p.got.filter(n => /TUBE|FOLDER/.test(n.title));
+    await yt(tube, atY, 30);
+    await run(atY - 30 * MIN, atY + 80 * MIN);
+    assert.equal(await statuses(tube), 'y:posted y:posted y:posted y:ready');
+    assert.deepEqual(tubes(), [], 'nothing while they are going out');
+    await run(atY + 81 * MIN, atY + 130 * MIN);
+    assert.deepEqual(tubes().map(n => [n.kind, n.title]), [['report', 'TUBE: all 4 are live on YouTube ✅']]);
+    assert.equal((await w.call('state')).data.notices.filter((n: any) => n.title === 'Live on YouTube: FOLDER').length, 3, 'the others are in the list');
+
+    // One video on its own, with the next one close: only the last of them is a message
+    const solo = [video('SOLOA', 1), video('SOLOB', 1), video('SOLOC', 1)], atS = atY + DAY, solos = () => p.got.filter(n => n.title.includes('SOLO')).map(n => n.title);
+    await yt(solo[0], atS, 1);
+    await plan(solo[1], atS + 5 * MIN); await plan(solo[2], atS + 35 * MIN);
+    await run(atS - 30 * MIN, atS + 30 * MIN);
+    assert.deepEqual(solos(), []);
+    await run(atS + 31 * MIN, atS + 45 * MIN);
+    assert.deepEqual(solos(), ['SOLOC: it is live ✅']);
+
+    // A video queued in parts that go out together: one message, for all of them
+    const parts = video('PARTS', 4), atP = atS + DAY, only = (...n: number[]) => ({ items: n.map(i => ({ fileId: parts.files[i].id })), gapMinutes: 2 });
+    await plan(parts, atP, only(0, 2)); await plan(parts, atP + MIN, only(1)); await plan(parts, atP + 5 * MIN, only(3));
+    await run(atP - 30 * MIN, atP + 20 * MIN);
+    assert.deepEqual(p.got.filter(n => n.title.includes('PARTS')).map(n => n.title), ['PARTS: all 4 are live ✅']);
 
     // A failure is told at once, with its reason, and is in the report. A retry that fails again is told again.
     const bad = video('PHONEBAD', 2), at2 = slot();

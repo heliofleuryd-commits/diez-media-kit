@@ -52,6 +52,8 @@ const ownCaption = (video: DriveFile, c: Folder) => named(c.texts, stem(video.na
 /** A single unnumbered video counts as v1. */
 /** Football has one version of each video, so the whole file name is the video ("RONALDO DEC 2026" is not version 26). */
 const versionOf = (env: Run['env'], name: string) => isFootball(env) ? { base: stem(name).trim().toLowerCase(), version: 1 } : parseVersion(name);
+/** "BOAT 3.mp4" -> "BOAT" */
+export const videoTitle = (env: Run['env'], name: string) => stem(name).trim().slice(0, versionOf(env, name).base.length);
 function withVersions(videos: DriveFile[], env: Run['env']) {
   return videos.map(f => {
     const { base, version } = versionOf(env, f.name);
@@ -233,10 +235,10 @@ export async function schedule(run: Run, input: ScheduleInput) {
         if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
       }
     } else {
-      // A version that is on YouTube already, or on its way there, is left alone
+      // A version that is on YouTube already, or on its way there, is left alone. A cancelled one isn't there, so it goes again
       const there = await run.all<{ video_md5: string; unique_key: string }>(
-        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND (unique_key IN (SELECT value FROM json_each(?))
-           OR (${ACTIVE} AND status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
+        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND ${ACTIVE} AND (unique_key IN (SELECT value FROM json_each(?))
+           OR (status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
         dry ? 1 : 0, JSON.stringify(real.map(ytKey)), JSON.stringify(real.map(v => v.f.md5Checksum)));
       for (const v of real) {
         if (there.some(t => t.video_md5 === v.f.md5Checksum || t.unique_key === ytKey(v))) continue;
