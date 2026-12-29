@@ -1417,8 +1417,8 @@ async function start() {
   $('app').hidden = false;
   route();
   clearInterval(timer);
-  let beat = 0; // The clock ticks every 20 seconds; the server is asked once a minute, which keeps the free database well within its day
-  timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 3 === 0) refresh().catch(() => {}); }, 20_000);
+  let beat = 0; // The clock ticks every 20 seconds; the server is asked every 3 minutes, and again when the app is opened or something is changed, which keeps the free database well within its day
+  timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 9 === 0) refresh().catch(() => {}); }, 20_000);
   if (inApp) document.body.classList.add('app');
   await Promise.all([loadRoot(), checkConns(), startPhone(), newer()]);
 }

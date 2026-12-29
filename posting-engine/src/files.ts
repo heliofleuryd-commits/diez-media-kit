@@ -1,5 +1,5 @@
 // The files lane: checks each Drive file shortly before its slot, which opens its media link, and closes the link once
-// every platform is done with it. Nothing is stored: Meta downloads through the Worker, straight from Drive.
+// every platform is done with it (within ten minutes). Nothing is stored: Meta downloads through the Worker, straight from Drive.
 import { CHECK_LEAD, Lock, MIN, isDry, putSetting, type Run } from './env.ts';
 import { downloadRange, DriveError, fileMeta } from './drive.ts';
 
@@ -28,7 +28,7 @@ class ChangedError extends DriveError {}
 export async function filesLane(run: Run) {
   if (isDry(run.env)) return;
   const { now } = run;
-  await run.exec(DONE);
+  if (Math.floor(now / MIN) % 10 === 0) await run.exec(DONE); // Reads every open file's batch, so not every minute
   if (!(await run.all(NEEDED, now + CHECK_LEAD)).length) return;
   const lock = new Lock(run, 'files', 3 * MIN);
   if (!await lock.acquire()) return;

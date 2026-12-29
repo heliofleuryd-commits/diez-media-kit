@@ -118,6 +118,7 @@ describe('posting engine', () => {
     assert.equal(await statuses(v), 'f:posted i:posted i:posted i:posted');
     assert.match((await posts(v))[0].permalink, /instagram\.com\/reel/);
     assert.match((await posts(v)).at(-1).permalink, /^https:\/\/www\.facebook\.com\/reel\//);
+    await run(at + 89 * MIN, at + 98 * MIN); // Links close every ten minutes
     for (const m of live) assert.equal((await fetch(f.containers.get(m.container)!.params.video_url)).status, 404, 'link closed');
 
     // A later version of the same video: Instagram yes, Facebook never again
@@ -438,7 +439,7 @@ describe('posting engine', () => {
     assert.deepEqual(new Uint8Array(await r.arrayBuffer()), v.files[0].data.slice(10, 20));
     assert.equal((await fetch(u, { method: 'HEAD' })).headers.get('content-length'), String(v.files[0].data.length));
     await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
-    await w.tick(at - 19 * MIN);
+    await run(at - 19 * MIN, at - 10 * MIN);
     assert.equal((await fetch(u)).status, 404);
   });
 
