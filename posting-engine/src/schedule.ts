@@ -525,7 +525,7 @@ export async function state(run: Run) {
       WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 1500`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),
-    await run.all<{ platform: string; n: number }>('SELECT platform, COUNT(*) AS n FROM posts WHERE dry_run = ? AND published_at > ? GROUP BY platform', dry, run.now - DAY),
+    await run.all<{ platform: string; n: number }>('SELECT platform, COUNT(*) AS n FROM posts WHERE platform IN (\'instagram\', \'facebook\', \'youtube\') AND dry_run = ? AND published_at > ? GROUP BY platform', dry, run.now - DAY),
     await getSetting(run, 'paused'),
     await getSetting(run, 'drive_error'),
     env.GOOGLE_REFRESH_TOKEN ? 'secret' : await driveSetting(run, 'google_refresh'),

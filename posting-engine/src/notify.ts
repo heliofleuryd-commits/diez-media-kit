@@ -55,7 +55,7 @@ function news(fresh: Fresh[], everyPost: boolean, soon: boolean, nameOf: (p: Fre
 }
 
 interface Open { id: string; video_name: string; reported: number; ig: number; ig_due: number | null; ig_busy: number; waiting: number; other: number; other_due: number | null; other_busy: number }
-const OPEN = `
+const open = (from: string) => `
   SELECT b.id, b.video_name, b.reported,
     SUM(p.platform = 'instagram' AND p.status <> 'cancelled') AS ig,
     MAX(CASE WHEN p.platform = 'instagram' AND p.status <> 'cancelled' THEN p.due_at END) AS ig_due,
@@ -64,7 +64,12 @@ const OPEN = `
     SUM(p.platform <> 'instagram' AND p.status NOT IN ('waiting', 'cancelled', 'skipped')) AS other,
     MAX(CASE WHEN p.platform <> 'instagram' AND p.status NOT IN ('cancelled', 'skipped') THEN p.due_at END) AS other_due,
     SUM(p.platform <> 'instagram' AND p.status IN ${BUSY}) AS other_busy
-  FROM batches b INDEXED BY batches_open JOIN posts p ON p.batch_id = b.id WHERE b.reported < 2 AND b.dry_run = ? GROUP BY b.id`;
+  FROM ${from} CROSS JOIN posts p ON p.batch_id = b.id WHERE b.reported < 2 AND b.dry_run = ?1 GROUP BY b.id`;
+/** Every batch without a full report: also what is queued for the coming weeks, so this one runs once an hour. */
+const OPEN = open('batches b INDEXED BY batches_open');
+/** Every minute: only the batches with a post around now, looked up by due time. Reading the whole queue each minute used up half the free database's day (29 December 2026). */
+const OPEN_NOW = open(`(SELECT DISTINCT batch_id FROM posts WHERE status IN ('posted', 'failed', 'blocked', 'cancelled', 'scheduled', 'preparing', 'ready', 'publishing') AND due_at BETWEEN ?2 AND ?3) n
+    CROSS JOIN batches b ON b.id = n.batch_id`);
 
 type Row = Named & { platform: Platform; status: string; error: string | null; published_at: number | null };
 
@@ -115,7 +120,7 @@ const PROBLEMS: Record<string, string> = { paused: 'Posting has stopped', drive_
 export async function notifyLane(run: Run) {
   const dry = isDry(run.env) ? 1 : 0, { now } = run;
   const [fresh, open, settings] = [
-    await run.all<Fresh>(FRESH, dry), await run.all<Open>(OPEN, dry),
+    await run.all<Fresh>(FRESH, dry), now % HOUR < MIN ? await run.all<Open>(OPEN, dry) : await run.all<Open>(OPEN_NOW, dry, now - 2 * HOUR, now + 30 * MIN),
     new Map((await run.all<{ key: string; value: string }>(`SELECT key, value FROM settings WHERE value <> '' AND key IN ('told_problems', 'notify_live', ${Object.keys(PROBLEMS).map(k => `'${k}'`).join()})`)).map(s => [s.key, s.value])),
   ];
   const first = open.filter(b => b.reported === 0 && (!b.ig || !b.ig_busy || b.ig_due! + REPORT_AFTER <= now));
