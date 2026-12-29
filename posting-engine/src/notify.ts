@@ -1,6 +1,6 @@
 // What Diez hears about on the phone: one message when all of a video's posts are out, and what goes wrong. The rest only goes in the Updates list.
 import { DAY, FB_DELAY, HOUR, Lock, MIN, getSetting, home, isDry, putSetting, type PostRow, type Run } from './env.ts';
-import { UserError } from './schedule.ts';
+import { UserError, videoTitle } from './schedule.ts';
 import { goodDevice, push, pushKeys, type Device } from './push.ts';
 import { stem } from './rules.ts';
 import { toSpain } from './time.ts';
@@ -9,6 +9,8 @@ import { toSpain } from './time.ts';
 export const REPORT_AFTER = 10 * MIN;
 /** Facebook and YouTube only start when the best version is picked, and an upload takes minutes: wait up to this long for them. */
 const REPORT_PATIENCE = 20 * MIN;
+/** Posts this close together belong together: a video queued in parts is one message, and a day of single reposts and trials is not a message each. */
+const NEXT_SOON = 45 * MIN;
 const MAX_DEVICES = 3;
 /** Push requests in one run, so everything together stays under the free plan's 50. */
 const MAX_PUSHES = 6;
@@ -22,28 +24,37 @@ const versions = (ps: Named[]) => ps.length === 1 || ps.some(p => !p.version) ? 
 const groupBy = <T>(all: T[], key: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of all) m.set(key(x), [...m.get(key(x)) ?? [], x]); return [...m.values()]; };
 
 interface Notice { kind: 'live' | 'bad' | 'report'; title: string; body: string; batch: string | null; quiet?: boolean }
-interface Fresh extends Named { id: string; batch_id: string; platform: Platform; status: string; error: string | null; video_name: string; live: number; total: number; reported: number; warned: number }
+interface Fresh extends Named { id: string; batch_id: string; platform: Platform; status: string; error: string | null; video_name: string; live: number; total: number; left: number; reported: number; warned: number }
 
+const BUSY = "('scheduled', 'preparing', 'ready', 'publishing')";
 const FRESH = `
   SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.status, p.error, b.video_name, b.reported,
     p.status <> 'posted' AND EXISTS (SELECT 1 FROM notices n WHERE n.batch_id = p.batch_id AND n.kind = 'bad') AS warned,
     (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status = 'posted') AS live,
-    (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status NOT IN ('cancelled', 'skipped')) AS total
+    (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND +x.platform = p.platform AND x.status NOT IN ('cancelled', 'skipped')) AS total,
+    (SELECT COUNT(*) FROM posts x WHERE x.batch_id = p.batch_id AND (+x.platform = 'instagram') = (p.platform = 'instagram') AND x.status IN ${BUSY}) AS left
   FROM posts p JOIN batches b ON b.id = p.batch_id
   WHERE p.told IS NOT p.status AND p.status IN ('posted', 'failed', 'blocked') AND p.dry_run = ? ORDER BY p.due_at LIMIT 60`;
 
-/** Quiet: a post that goes live before the report, which covers it, and another failure in a batch that already warned. */
-function news(fresh: Fresh[], everyPost: boolean): Notice[] {
+/**
+ * Quiet: a live post, unless it is the last of a batch no report covers (YouTube on its own, or an upload that took longer), so a batch is one message.
+ * Also another failure in a batch that already warned. nameOf: what a batch is called. soon: more goes out on Instagram in a moment.
+ */
+function news(fresh: Fresh[], everyPost: boolean, soon: boolean, nameOf: (p: Fresh) => string): Notice[] {
   return groupBy(fresh, p => `${p.batch_id} ${p.platform} ${p.status === 'posted'} ${p.status === 'posted' ? '' : p.error}`).map(g => {
-    const [p] = g, covered = p.reported < (p.platform === 'instagram' ? 1 : 2), on = LABEL[p.platform], count = p.total > 1 ? ` ${p.live} of ${p.total} are out.` : '';
-    return p.status === 'posted'
-      ? { kind: 'live', title: `Live on ${on}: ${p.video_name}`, body: `${versions(g)} just went live.${count}`, batch: p.batch_id, quiet: covered && !everyPost }
-      : { kind: 'bad', title: `Failed on ${on}: ${p.video_name}`, body: `${versions(g)}: ${p.error ?? 'It did not go out.'}`, batch: p.batch_id, quiet: covered && p.platform === 'instagram' && Boolean(p.warned) };
+    const [p] = g, covered = p.reported < (p.platform === 'instagram' ? 1 : 2), on = LABEL[p.platform], last = !covered && !p.left;
+    const count = p.total > 1 ? ` ${p.live} of ${p.total} are out.` : '';
+    if (p.status !== 'posted') return { kind: 'bad', title: `Failed on ${on}: ${p.video_name}`, body: `${versions(g)}: ${p.error ?? 'It did not go out.'}${last ? count : ''}`, batch: p.batch_id, quiet: covered && p.platform === 'instagram' && Boolean(p.warned) };
+    if (!last) return { kind: 'live', title: `Live on ${on}: ${p.video_name}`, body: `${versions(g)} just went live.${count}`, batch: p.batch_id, quiet: !everyPost };
+    const all = p.live === p.total;
+    return {
+      kind: 'report', title: `${nameOf(p)}: ${p.total === 1 ? 'it is' : all ? `all ${p.total} are` : `${p.live} of ${p.total} are`} live on ${on} ${all ? '✅' : '⚠️'}`,
+      body: all ? `Everything went out on ${on}.` : 'The rest did not go out.', batch: p.batch_id, quiet: p.total === 1 && soon && !everyPost,
+    };
   });
 }
 
 interface Open { id: string; video_name: string; reported: number; ig: number; ig_due: number | null; ig_busy: number; waiting: number; other: number; other_due: number | null; other_busy: number }
-const BUSY = "('scheduled', 'preparing', 'ready', 'publishing')";
 const OPEN = `
   SELECT b.id, b.video_name, b.reported,
     SUM(p.platform = 'instagram' AND p.status <> 'cancelled') AS ig,
@@ -56,6 +67,12 @@ const OPEN = `
   FROM batches b INDEXED BY batches_open JOIN posts p ON p.batch_id = b.id WHERE b.reported < 2 AND b.dry_run = ? GROUP BY b.id`;
 
 type Row = Named & { platform: Platform; status: string; error: string | null; published_at: number | null };
+
+interface Near extends Row { batch_id: string; video_name: string; due_at: number }
+/** Instagram's posts around now, to see what belongs together. */
+const NEAR = `
+  SELECT p.batch_id, b.video_name, p.platform, p.version, p.file_name, p.status, p.error, p.published_at, p.due_at FROM posts p JOIN batches b ON b.id = p.batch_id
+  WHERE p.status IN ('posted', 'failed', 'blocked', 'scheduled', 'preparing', 'ready', 'publishing') AND p.due_at BETWEEN ? AND ? AND +p.platform = 'instagram' AND p.dry_run = ?`;
 
 /** When every Instagram post is done. */
 export function instagramReport(name: string, all: Row[]): Omit<Notice, 'batch'> {
@@ -105,18 +122,34 @@ export async function notifyLane(run: Run) {
   const final = open.filter(b => b.reported === 1 && !b.waiting && (!b.other || !b.other_busy || b.other_due! + REPORT_PATIENCE <= now));
   const told = (settings.get('told_problems') ?? '').split(',').filter(Boolean), wrong = Object.keys(PROBLEMS).filter(k => settings.has(k));
 
+  const done = fresh.filter(p => p.status === 'posted' && !p.left && p.reported === 2);
+
   if (fresh.length || first.length || final.length || wrong.join() !== told.join()) {
     const lock = new Lock(run, 'notify', 2 * MIN);
     if (!await lock.acquire()) return;
     try {
-      const rows = first.length || final.length ? await run.all<Row & { batch_id: string }>(
-        'SELECT batch_id, platform, version, file_name, status, error, published_at FROM posts WHERE batch_id IN (SELECT value FROM json_each(?)) ORDER BY version, due_at', JSON.stringify([...first, ...final].map(b => b.id))) : [];
+      const rows = first.length || final.length || done.length ? await run.all<Row & { batch_id: string }>(
+        'SELECT batch_id, platform, version, file_name, status, error, published_at FROM posts WHERE batch_id IN (SELECT value FROM json_each(?)) ORDER BY version, due_at', JSON.stringify([...new Set([...first.map(b => b.id), ...final.map(b => b.id), ...done.map(p => p.batch_id)])])) : [];
       const of = (b: Open) => rows.filter(r => r.batch_id === b.id);
+      // A YouTube batch is called after its Drive folder, which can hold many videos: the files say which one it is
+      const nameOf = (p: Fresh) => {
+        const mine = rows.filter(r => r.batch_id === p.batch_id && r.status !== 'cancelled'), names = new Set(mine.map(r => videoTitle(run.env, r.file_name)));
+        return names.size === 1 && mine.every(r => r.platform === 'youtube') ? [...names][0] : p.video_name;
+      };
+      const near = fresh.length || first.length ? await run.all<Near>(NEAR, now - 3 * HOUR, now + NEXT_SOON, dry) : [];
+      const coming = near.filter(p => !['posted', 'failed', 'blocked'].includes(p.status) && p.due_at >= now - REPORT_AFTER), soon = coming.length > 0;
+      const igReport = (b: Open, i: number): Notice => {
+        const mine = near.filter(p => p.batch_id === b.id), start = Math.min(...mine.map(p => p.due_at)) - NEXT_SOON;
+        const parts = near.filter(p => p.batch_id !== b.id && p.video_name === b.video_name && p.due_at >= start && !coming.includes(p));
+        const more = [...coming, ...first.slice(i + 1).filter(o => o.ig).map(o => ({ ...o, batch_id: o.id }))].some(p => p.batch_id !== b.id && p.video_name === b.video_name);
+        const alone = soon && mine.length + parts.length < 2 && mine.every(p => p.status === 'posted');
+        return { ...instagramReport(b.video_name, [...of(b), ...parts].sort((x, y) => (x.version ?? 0) - (y.version ?? 0))), batch: b.id, quiet: more || alone };
+      };
       const notices: Notice[] = [
         ...wrong.filter(k => !told.includes(k)).map(k => ({ kind: 'bad' as const, title: PROBLEMS[k], body: settings.get(k)!, batch: null })),
-        ...news(fresh, settings.get('notify_live') === 'on'),
-        ...first.filter(b => b.ig).map(b => ({ ...instagramReport(b.video_name, of(b)), batch: b.id })),
-        ...final.filter(b => b.other).map(b => ({ ...finalReport(b.video_name, of(b)), batch: b.id, quiet: !b.other_busy })), // Failures were told when they happened,
+        ...news(fresh, settings.get('notify_live') === 'on', soon, nameOf),
+        ...first.flatMap((b, i) => b.ig ? [igReport(b, i)] : []),
+        ...final.filter(b => b.other).map(b => ({ ...finalReport(b.video_name, of(b)), batch: b.id, quiet: true })), // Failures were told when they happened, and what is still uploading is told when it is all live
       ];
       await run.batch([
         ...notices.map(n => run.stmt('INSERT INTO notices (at, kind, title, body, batch_id, sent_at) VALUES (?, ?, ?, ?, ?, ?)', now, n.kind, n.title, n.body.slice(0, 600), n.batch, n.quiet ? now : null)),
