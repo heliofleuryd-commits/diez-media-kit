@@ -530,6 +530,11 @@ describe('posting engine', () => {
   });
 
   test('YouTube: a cancelled version goes there again when it is scheduled again, one still queued there does not', async () => {
+    // The test before this one ends with YouTube switched off or signed out
+    const s = await fetch(`${w.url}/upload/oauth/youtube/start`, { redirect: 'manual', headers: { cookie: 'admin_token=good.admin.token' } }), to = new URL(s.headers.get('location')!);
+    f.ytChannel = 'YTGAMING';
+    assert.equal((await fetch(`${to.searchParams.get('redirect_uri')}?code=yt&state=${to.searchParams.get('state')}`)).status, 200);
+    assert.equal((await w.call('youtube-auto', { on: true })).status, 200);
     const v = video('YTAGAIN', 2), at = slot();
     assert.equal((await plan(v, at)).data.youtube, 2);
     await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
