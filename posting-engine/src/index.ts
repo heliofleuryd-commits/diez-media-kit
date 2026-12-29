@@ -8,7 +8,7 @@ import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/yo
 import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
-import { statsLane } from './stats.ts';
+import { facebookPosts, statsLane } from './stats.ts';
 import { channelLane } from './channel.ts';
 import { respread } from './oneoff.ts';
 import { cancelBatch, cancelPost, earlier, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
@@ -90,7 +90,7 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
       stats: await run.first('SELECT COUNT(*) AS rows, COUNT(DISTINCT post_id) AS posts, COUNT(views) AS with_views, MAX(day) AS day FROM post_stats'),
       retention: await run.first('SELECT COUNT(*) AS rows, COUNT(DISTINCT post_id) AS posts FROM post_retention'),
       channel: await run.all('SELECT platform, COUNT(*) AS rows, COUNT(views) AS with_views, COUNT(day7_likes) AS day7, MAX(updated_at) AS updated FROM channel_videos GROUP BY platform'),
-      settings: Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE (key LIKE 'stats_%' OR key LIKE 'channel_%') AND key NOT IN ('stats_ig')")).map(s => [s.key, s.value])),
+      settings: Object.fromEntries((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE (key LIKE 'stats_%' OR key LIKE 'channel_%' OR key LIKE 'page_posts%') AND key NOT IN ('stats_ig')")).map(s => [s.key, s.value])),
     });
     case 'GET bank': return json(await bankView(run));
     case 'POST bank-out': { const b = await req.json<{ base: string; back?: boolean }>(); await bankOut(run, String(b.base).slice(0, 200), b.back === true); return json({ ok: true }); }
@@ -198,7 +198,7 @@ export default {
   async scheduled(event, main) {
     const now = event.scheduledTime, football = event.cron !== GAMING_CRON;
     if (event.cron === STATS_CRON) { // Its own run, so it never takes requests away from posting
-      const g = new Run(main, now, 26, 30); await statsLane(g);
+      const g = new Run(main, now, 26, 30); await facebookPosts(g); await statsLane(g);
       if (main.DB_FOOTBALL) {
         const ball = spaceEnv(main, 'football'), b = new Run(ball, now, 12, 14); await statsLane(b, { pages: 3, curves: 3 });
         // With what is left of the free plan's 50, a few to spare as a page takes more than one. Not enough left: next hour

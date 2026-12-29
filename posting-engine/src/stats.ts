@@ -1,7 +1,7 @@
 // The stats lane: once an hour, on its own cron line, it saves how every post of the last 28 days is doing.
 // Diez Content Studio (the desktop analytics app) reads the two tables; nothing here posts or changes a post.
 import { DAY, getSetting, isDry, putSetting, type Run } from './env.ts';
-import { graphGet, MetaError, userToken } from './meta.ts';
+import { graphGet, MetaError, pageToken, userToken } from './meta.ts';
 import { youtubeToken } from './platforms/youtube.ts';
 import { toSpain } from './time.ts';
 
@@ -126,4 +126,21 @@ export async function statsLane(run: Run, o = { pages: 6, curves: 5 }) {
   catch (e) { await run.batch([putSetting(run, 'stats_ig_error', (e as Error).message.slice(0, 300))]); return youtube(run, day, o.curves); }
   await run.exec("DELETE FROM settings WHERE key = 'stats_ig_error'");
   await youtube(run, day, o.curves);
+}
+
+// ---- What is live on the Facebook Page, also what was scheduled in Meta's planner: the posts table only knows our own ----
+interface PagePost { id: string; message?: string; description?: string; created_time?: string; permalink_url?: string }
+/** The newest posts as [when, first line, link], for Diez Content Studio: it marks its scheduled posts from this. */
+export async function facebookPosts(run: Run) {
+  if (isDry(run.env) || !run.env.META_TOKEN || !run.env.FB_PAGE_ID) return;
+  try {
+    const token = await pageToken(run), list = async (edge: string, text: string) =>
+      (await graphGet<{ data?: PagePost[] }>(run, token, `${run.env.FB_PAGE_ID}/${edge}`, { fields: `id,${text},created_time,permalink_url`, limit: '50' })).data ?? [];
+    let rows: PagePost[];
+    try { rows = await list('published_posts', 'message'); }
+    catch (e) { if (!(e instanceof MetaError) || e.kind !== 'other') throw e; rows = await list('video_reels', 'description'); }
+    const posts = rows.filter(r => r.created_time && Date.parse(r.created_time) <= run.now)
+      .map(r => [Date.parse(r.created_time!), (r.message ?? r.description ?? '').split('\n')[0].slice(0, 120), r.permalink_url ? new URL(r.permalink_url, 'https://www.facebook.com').href : null]);
+    await run.batch([putSetting(run, 'page_posts', JSON.stringify({ at: run.now, posts })), run.stmt("DELETE FROM settings WHERE key = 'page_posts_error'")]);
+  } catch (e) { await run.batch([putSetting(run, 'page_posts_error', (e as Error).message.slice(0, 300))]); }
 }

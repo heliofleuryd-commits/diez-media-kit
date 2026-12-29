@@ -236,10 +236,11 @@ export class Fakes {
     const token = multipart ? body.match(/name="access_token"\r\n\r\n([^\r]+)/)?.[1] : p.access_token;
     if (this.tokenDead) return send({ error: { code: 190, message: 'Error validating access token: Session has expired' } }, 400);
     if (this.rateLimited) return send({ error: { code: 4, message: '(#4) Application request limit reached' } }, 400);
-    const needsPage = path.includes('video_reels') || path.includes('thumbnails') || this.fb.has(path);
+    const needsPage = path.includes('video_reels') || path.includes('published_posts') || path.includes('thumbnails') || this.fb.has(path);
     if (token !== (needsPage ? 'page-token' : 'system-token')) return send({ error: { code: 200, message: `wrong token for ${path}` } }, 403);
 
     if (path === 'PAGE') return send(p.fields === 'access_token' ? { access_token: 'page-token' } : { name: 'Diez', instagram_business_account: { id: 'IGUSER', username: 'diez.gg' } });
+    if (path === 'PAGE/published_posts') return send({ data: [{ id: 'PAGE_1', message: 'Planned in Meta\n\n#gta6', created_time: new Date(this.now - 60_000).toISOString().replace('.000Z', '+0000'), permalink_url: '/reel/1/' }] });
     if (path === 'IGUSER/content_publishing_limit') return send({ data: [{ quota_usage: this.quota, config: { quota_total: 50, quota_duration: 86400 } }] });
     if (path === 'IGUSER/media' && q.method === 'GET' && p.fields.includes('insights') && !this.canReadViews) return send({ error: { code: 10, message: 'Application does not have permission for this action' } }, 400);
     if (path === 'IGUSER/media' && q.method === 'GET') return send({ data: [...this.media].reverse().slice(0, Number(p.limit)).map(m => ({ id: m.id, like_count: Math.round((this.views[this.containers.get(m.container)!.sha!] ?? 0) / 10), comments_count: 0,
