@@ -413,6 +413,8 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .dayline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .dayline span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #day-list { scroll-margin-top: 84px; }
 /* Bank: one row a video */
+.book-row { padding-bottom: 12px; } .book-row .vid { background: none; } .book-row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 0 78px; } .book-row .acts .dim { font-size: 13px; }
+.copies { list-style: none; margin-top: 10px; padding: 0; max-height: 55vh; overflow-y: auto; white-space: normal; } .copies li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); } .copies p { font-size: 13px; }
 .rows { display: grid; gap: 10px; } .rows .vid { width: 100%; border: 0; text-align: left; } #reels .rows .vid .pic { width: 52px; height: 72px; border-radius: 10px; }
 .backrow { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 

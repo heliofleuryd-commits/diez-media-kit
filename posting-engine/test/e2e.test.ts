@@ -151,7 +151,13 @@ describe('posting engine', () => {
     const bank = (await w.call('bank')).data.videos, of = (name: string) => bank.find((g: any) => g.base === name);
     assert.deepEqual([of('banked').left, of('banked').total, of('banked').face], [1, 3, v.files[2].id]);
     assert.deepEqual([of('spare').left, of('spare').total, of('spare').path.at(-1).id], [2, 2, spare.id]);
-    assert.ok(bank.every((g: any) => g.left > 0));
+    assert.deepEqual(of('banked').queued.sort(), v.files.slice(0, 2).map(x => x.id).sort());
+    assert.ok(bank.every((g: any) => g.left > 0 || g.queued.length > 0));
+    assert.deepEqual(bank.map((g: any) => g.uploaded), bank.map((g: any) => g.uploaded).sort((a: number, b: number) => b - a));
+    const whole = video('WHOLE', 1);
+    assert.equal((await w.call('schedule', { folderId: whole.id, items: [{ fileId: whole.files[0].id }], startAt: toSpain(slot()), gapMinutes: 10 })).status, 200);
+    const all = (await w.call('bank')).data.videos.find((g: any) => g.base === 'whole');
+    assert.deepEqual([all.left, all.queued], [0, [whole.files[0].id]]); // Still shows while it waits in the queue
     await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
     assert.equal((await w.call('bank')).data.videos.find((g: any) => g.base === 'banked').left, 3);
   });

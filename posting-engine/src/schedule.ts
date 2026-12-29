@@ -88,25 +88,30 @@ export async function folderView(run: Run, id: string) {
   };
 }
 
-/** The Bank: every video under the Drive folder with versions that are not on Instagram, posted or queued. Newest first. */
+/** The Bank: every video under the Drive folder with versions that are not live on Instagram. Newest first.
+ *  left: versions still to schedule. queued: the Drive IDs of the versions waiting in the queue. */
 export async function bankView(run: Run) {
   const root = await rootPath(run), below = await videosBelow(run, root);
   // Football keeps project files in subfolders: only what is in the folder itself is a video to post
   const all = isFootball(run.env) ? below.filter(v => v.path.at(-1)!.id === root.at(-1)!.id) : below;
-  const on = new Set((await run.all<{ video_md5: string }>(`SELECT video_md5 FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}`, isDry(run.env) ? 1 : 0)).map(p => p.video_md5));
-  const groups = new Map<string, { base: string; path: { id: string; name: string }[]; face: string; total: number; left: number; uploaded: number }>();
+  const on = new Map<string, boolean>(); // Checksum -> already live. A live video queued again is a repost, not something new
+  for (const p of await run.all<{ video_md5: string; status: string }>(`SELECT video_md5, status FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}`, isDry(run.env) ? 1 : 0))
+    on.set(p.video_md5, on.get(p.video_md5) || p.status === 'posted');
+  const kit = isFootball(run.env) ? await folderContents(run, root.at(-1)!.id) : null; // One folder and one version each, so the caption is one tap away
+  const groups = new Map<string, { base: string; path: { id: string; name: string }[]; face: string; total: number; left: number; queued: string[]; captionId: string | null; uploaded: number }>();
   for (const folder of new Set(all.map(v => v.path.at(-1)!.id))) {
     const here = all.filter(v => v.path.at(-1)!.id === folder);
     for (const { f, base, version } of withVersions(here.map(v => v.f), run.env)) {
-      const g = groups.get(`${folder}/${base}`) ?? { base, path: here[0].path, face: '', total: 0, left: 0, uploaded: 0 };
-      const free = !on.has(f.md5Checksum ?? '');
+      const g = groups.get(`${folder}/${base}`) ?? { base, path: here[0].path, face: '', total: 0, left: 0, queued: [], captionId: kit && captionOf(kit, base)?.id || null, uploaded: 0 };
+      const live = on.get(f.md5Checksum ?? ''), free = live === undefined;
       g.total++; g.uploaded = Math.max(g.uploaded, uploaded(f));
       if (free) { g.left++; if (!g.face || version === 1) g.face = f.id; }
+      if (live === false && !/\s\d+\s+re$/i.test(stem(f.name))) g.queued.push(f.id); // "NAME 3 RE.mp4" is a repost: Home shows those
       groups.set(`${folder}/${base}`, g);
     }
   }
   const out = JSON.parse(await getSetting(run, 'bank_out') ?? '{}') as Record<string, number>; // Taken out by hand: already on Instagram from before Posting Studio
-  return { videos: [...groups.values()].filter(g => g.left > 0 && g.uploaded > Math.max(out[g.base] ?? 0, out['*'] ?? 0)).sort((a, b) => b.uploaded - a.uploaded) };
+  return { videos: [...groups.values()].filter(g => (g.left > 0 || g.queued.length > 0) && g.uploaded > Math.max(out[g.base] ?? 0, out['*'] ?? 0)).sort((a, b) => b.uploaded - a.uploaded) };
 }
 /** Takes a video out of the Bank, or puts it back. A later upload under the same name shows again. */
 export async function bankOut(run: Run, base: string, back = false) {
