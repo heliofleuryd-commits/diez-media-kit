@@ -717,6 +717,9 @@ describe('posting engine', () => {
     assert.ok(s.stats.rows > 0 && s.stats.with_views > 0, JSON.stringify(s));
     assert.ok(s.retention.rows > 0, JSON.stringify(s));
     assert.equal(s.settings.stats_ig_error, undefined); assert.equal(s.settings.stats_yt_error, undefined);
+    const page = JSON.parse(s.settings.page_posts); // What is live on the Page, for the desktop app
+    assert.equal(page.at, at); assert.deepEqual(page.posts.map((p: any) => p.slice(1)), [['Planned in Meta', 'https://www.facebook.com/reel/1/']]);
+    assert.equal(s.settings.page_posts_error, undefined);
     await w.tick(at + 60 * MIN, 'stats'); // The same day again adds no rows
     const again = (await w.call('stats-saved')).data;
     assert.equal(again.stats.rows, s.stats.rows);
