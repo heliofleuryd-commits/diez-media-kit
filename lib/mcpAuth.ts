@@ -14,7 +14,7 @@ function key() {
   return new TextEncoder().encode(`${s}::mcp-oauth`);
 }
 
-type Use = 'client' | 'code' | 'access' | 'refresh';
+type Use = 'client' | 'code' | 'access' | 'refresh' | 'cover';
 
 async function sign(use: Use, claims: Record<string, unknown>, ttl?: string) {
   let j = new SignJWT({ ...claims, use }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt();
@@ -34,6 +34,10 @@ export const verifyClient = (id: string) => verify<{ redirect_uris: string[]; na
 
 export const signCode = (c: { client_id: string; redirect_uri: string; code_challenge: string }) => sign('code', c, '5m');
 export const verifyCode = (code: string) => verify<{ client_id: string; redirect_uri: string; code_challenge: string }>(code, 'code');
+
+/** A link that can do one thing: save a cover for one video. */
+export const signCover = (c: { channel: 'gaming' | 'football'; file: string }) => sign('cover', c, '30m');
+export const verifyCover = (t: string) => verify<{ channel: 'gaming' | 'football'; file: string }>(t, 'cover');
 
 export async function issueTokens(clientId: string) {
   return {
@@ -71,11 +75,11 @@ export function getOrigin(req: Request) {
   return `${proto}://${host}`;
 }
 
-/** Only allow https redirect URIs (or localhost for dev tools). */
+/** Anyone can register a client, so the approval page only ever sends its code to Claude (or to localhost for dev tools). */
 export function redirectAllowed(uri: string) {
   try {
     const u = new URL(uri);
-    return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
+    return (u.protocol === 'https:' && ['claude.ai', 'claude.com'].includes(u.hostname)) || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
   } catch { return false; }
 }
 

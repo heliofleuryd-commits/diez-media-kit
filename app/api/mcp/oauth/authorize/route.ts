@@ -13,7 +13,7 @@ function page(params: Record<string, string>, error?: string, clientName?: strin
 form{background:#111113;border:1px solid #27272a;border-radius:16px;padding:32px;width:min(360px,90vw)}h1{font-size:18px;margin:0 0 6px}p{color:#a1a1aa;font-size:13px;margin:0 0 20px}
 input[type=password]{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #3f3f46;background:#18181b;color:#fff;font-size:15px}
 button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#00e5ff;color:#000;font-weight:700;font-size:15px;cursor:pointer}.e{color:#f87171;font-size:13px;margin-top:10px}</style></head>
-<body><form method="post"><h1>Connect ${esc(clientName || 'Claude')} to diez.gg</h1><p>This lets Claude schedule your Instagram Reels batches. Enter your admin password to approve.</p>
+<body><form method="post"><h1>Connect ${esc(clientName || 'Claude')} to diez.gg</h1><p>This lets Claude see your Diez Studio queue and schedule, move and cancel posts for gaming and football. Enter your admin password to approve.</p>
 ${hidden}<input type="password" name="password" placeholder="Admin password" autofocus required>${error ? `<div class="e">${esc(error)}</div>` : ''}<button>Approve</button></form></body></html>`,
     { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' } });
 }

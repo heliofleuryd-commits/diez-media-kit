@@ -81,3 +81,12 @@ The Drive sign-in is stored encrypted in the database, because a Worker can't wr
 - `npm test` runs the real Worker against fake Drive and Meta servers. `node test/demo.ts` opens the page with made-up videos at http://localhost:8787/upload.
 - `src/engine.ts` publishes, `src/files.ts` checks the Drive files and streams them to Meta, `src/schedule.ts` is what the page calls. A new platform is one file in `src/platforms/` plus a line in `engine.ts`.
 - Meta rules were checked against Graph API v27.0 docs on 19 Dec 2026.
+
+## 5. Claude connector
+
+Lets Claude see the queue and schedule, move and cancel posts from any chat, without opening the page. It runs on the website (`lib/mcpTools.ts`, `lib/studio.ts`), calls the same API as the page, and needs no key: the website signs the admin login for itself.
+
+1. In Claude: **Settings > Connectors > Add custom connector**, address `https://www.diez.gg/api/mcp`.
+2. Press **Connect** and approve with the diez.gg admin password. It lasts while it is used at least once every 6 months. Changing `ADMIN_JWT_SECRET` in Vercel disconnects it (and logs out the admin pages).
+
+Test it with `npm ci && npx next build` in the folder above, then `npm run test:connector` here.
