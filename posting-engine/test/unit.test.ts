@@ -8,7 +8,7 @@ import { readStatus } from '../src/platforms/facebook.ts';
 import { toMetaError } from '../src/meta.ts';
 import { mp4 } from './fakes.ts';
 // @ts-ignore: plain JavaScript, as the page loads it
-import { slotGrid } from '../public/upload/slots.js';
+import { slotGrid, slotRows } from '../public/upload/slots.js';
 
 const iso = (s: string) => new Date(parseSpain(s)).toISOString();
 
@@ -119,4 +119,14 @@ test('slot grid: every row adds up to 50, and no more is called free than the 24
     const most = (from: number, have: number[]): number => { let m = have.length; for (let i = from; i < hours.length && m < 3; i++) if (peak24h(posts.map(p => p.t), [...have, hours[i]]) <= 3) m = Math.max(m, most(i, [...have, hours[i]])); return m; };
     assert.equal(r.free, Math.min(most(0, []), 3 - r.new));
   }
+});
+
+test('slot grid: rows from the database count as trial, repost or new, on their Spanish day', () => {
+  const at = parseSpain, now = at('2026-12-29T14:00'), row = (file_name: string, x: object = {}) => ({ file_name, status: 'scheduled', trial: 0, again: 0, due_at: at('2026-12-30T00:30'), published_at: null, ...x });
+  const g = slotRows([row('CAR 1.mp4'), row('CAR 2 RE.mp4'), row('CAR 3.mp4', { again: 1 }), row('CAR 4 RE.mp4', { trial: 1 }), row('CARE 5.mp4', { status: 'cancelled' }), row('CAR 6.mp4', { status: 'failed' }),
+    row('CAR 7.mp4', { status: 'posted', due_at: at('2026-12-28T23:59'), published_at: at('2026-12-29T00:01') })], now, 50);
+  assert.equal(g.length, 15); assert.equal(g[14].day, '2027-01-12');
+  assert.deepEqual([g[0].new, g[0].free, g[0].held], [1, 46, 3]); // The 4 just after midnight share their 24 hours with today
+  assert.deepEqual([g[1].trial, g[1].repost, g[1].new, g[1].free], [1, 2, 1, 46]);
+  assert.deepEqual(g[1].posts.map((p: any) => p.kind), ['new', 'repost', 'repost', 'trial']); assert.equal(g[0].posts[0].live, true);
 });

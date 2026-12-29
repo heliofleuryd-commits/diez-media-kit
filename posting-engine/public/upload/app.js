@@ -1,4 +1,4 @@
-import { slotGrid } from '/upload/slots.js';
+import { slotRows } from '/upload/slots.js';
 const $ = id => document.getElementById(id);
 
 /** h('p', { class: 'x', onclick }, ...children). Text is always inserted as text, never as HTML. */
@@ -996,25 +996,21 @@ function fold(id, posts, list) {
 }
 
 /** Instagram's 50 places a day for the next 15 days, in numbers. A tap on a day opens it. */
-const spainMs = s => { const ms = Date.parse(`${s}:00Z`); return ms - (Date.parse(`${toInput(ms)}:00Z`) - ms); };
-const FIRST_HOUR = '10:00'; // The day's first posts
 function slotCard(today) {
-  const limit = state.usage.instagram[1], now = Date.now(), ig = state.posts.filter(p => p.platform === 'instagram' && [...ON_WAY, 'posted'].includes(p.status) && dayOf(p));
-  const posts = ig.map(p => ({ t: p.published_at ?? Math.max(p.due_at, now), day: dayOf(p), kind: p.trial ? 'trial' : p.again || kindOf(p) === 'repost' ? 'repost' : 'new' }));
-  const days = Array.from({ length: 15 }, (_, i) => addDays(today, i)).map(day => ({ day, open: spainMs(`${day}T${FIRST_HOUR}`), end: spainMs(`${addDays(day, 1)}T00:00`) }));
+  const limit = state.usage.instagram[1], now = Date.now();
   // The server sends 1500 posts at most: past the last one of a full answer, nothing is known
   const sent = state.posts.filter(p => (p.published_at ?? p.due_at ?? now) > state.now - 3 * 86_400_000), cut = sent.length >= 1500 ? sent.map(dayOf).sort().at(-1) : null;
-  const rows = slotGrid(posts, days, now, limit), known = rows.filter(r => !cut || r.day < cut), free = known.reduce((n, r) => n + r.free, 0);
+  const rows = slotRows(state.posts.filter(p => p.platform === 'instagram'), now, limit), known = rows.filter(r => !cut || r.day < cut), free = known.reduce((n, r) => n + r.free, 0);
   const cell = n => h('td', { class: n ? '' : 'zero' }, String(n));
   return h('details', { class: 'fold slots', open: localStorage.getItem('slots') !== '0', ontoggle: e => localStorage.setItem('slots', e.target.open ? '1' : '0') },
     h('summary', { class: 'card' }, h('div', {}, h('h3', {}, 'Instagram slots'), h('p', { class: 'dim num' }, `${free} free in the next 15 days, ${limit} a day`)), icon('down')),
     h('div', { class: 'card' }, h('table', { class: 'num' },
-      h('thead', {}, h('tr', {}, ['Day', 'Trial', 'Repost', 'New', 'Total', 'Free'].map(t => h('th', { scope: 'col' }, t)))),
+      h('thead', {}, h('tr', {}, ['Day', 'Trial', 'Repost', 'New', 'Free', 'Total'].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, rows.map(r => h('tr', { class: r.day === today ? 'today' : '' },
         h('th', { scope: 'row' }, h('button', { type: 'button', onclick: () => pickDay(r.day) }, dayName(r.day, today))),
         ...(cut && r.day >= cut ? [h('td', { colspan: '5', class: 'zero' }, 'Too far ahead to count')] : [cell(r.trial), cell(r.repost), cell(r.new),
-          h('td', { class: 'sum' }, h('b', {}, String(r.trial + r.repost + r.new)), `/${limit}`),
-          h('td', { class: r.free ? 'free' : 'zero' }, h('b', {}, String(r.free)), r.free > 0 && r.from && h('small', {}, `from ${timeOnly.format(r.from)}`), r.held > 0 && h('small', {}, `${r.held} blocked`))]))))),
+          h('td', { class: r.free ? 'free' : 'zero' }, h('b', {}, String(r.free)), r.free > 0 && r.from && h('small', {}, `from ${timeOnly.format(r.from)}`), r.held > 0 && h('small', {}, `${r.held} blocked`)),
+          h('td', { class: 'sum' }, h('b', {}, String(r.trial + r.repost + r.new)), `/${limit}`)]))))),
       rows.some(r => r.held > 0) && h('p', { class: 'dim' }, `Blocked: Instagram counts any 24 hours, so posts of the evening before or the day after take these places.`)));
 }
 
