@@ -1,16 +1,8 @@
 import type { Metadata } from 'next';
-import { Montserrat } from 'next/font/google';
+import './fonts.css';
 import './globals.css';
 import SiteBackground from '@/components/SiteBackground';
 import CursorController from '@/components/CursorController';
-
-const montserrat = Montserrat({
-  subsets: ['latin'],
-  weight: ['400', '600', '700', '900'],
-  style: ['normal', 'italic'],
-  variable: '--font-montserrat',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: 'Diez | Media Kit',
@@ -24,7 +16,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={montserrat.variable}>
+    <html lang="en">
+      <head>
+        <link rel="preload" href="/fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossOrigin="" />
+      </head>
       <body className="font-montserrat" style={{ background: '#1a0a3d' }}>
         {/* Fixed full-screen animated gradient background */}
         <SiteBackground />
