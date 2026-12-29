@@ -1,4 +1,5 @@
-// The slot grid on Home: how Instagram's 50 places a day are used, and how many are left.
+// The slot grid: how Instagram's 50 places a day are used, and how many are left.
+// The desktop app loads this same file, so both always count alike.
 const DAY = 86_400_000;
 
 /** Posts that would share a 24-hour stretch with one at t, in the busiest such stretch. `times` is sorted. */
@@ -29,4 +30,23 @@ export function slotGrid(posts, days, now, limit) {
     }
     return { day, trial: n('trial'), repost: n('repost'), new: n('new'), free, held: left - free, from: from !== null && from > start ? from : null };
   });
+}
+
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const wall = ms => { const p = Object.fromEntries(clock.formatToParts(ms).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
+const utc = s => { const ms = Date.parse(`${s}:00Z`); return ms - (Date.parse(`${wall(ms)}:00Z`) - ms); };
+const nextDay = (day, n) => new Date(Date.parse(`${day}T12:00Z`) + n * DAY).toISOString().slice(0, 10);
+const FIRST_HOUR = '10:00'; // The day's first posts
+const COUNTS = ['scheduled', 'preparing', 'ready', 'publishing', 'posted'];
+
+/** The grid from today on, straight from Instagram's rows in the database, each day with its posts in order. again: queued as a repost, whatever the file is called. */
+export function slotRows(rows, now, limit, count = 15) {
+  const today = wall(now).slice(0, 10);
+  const posts = rows.filter(p => COUNTS.includes(p.status) && (p.published_at ?? p.due_at)).map(p => ({
+    file: p.file_name, live: p.status === 'posted',
+    t: p.published_at ?? Math.max(p.due_at, now), day: wall(p.published_at ?? p.due_at).slice(0, 10),
+    kind: p.trial ? 'trial' : p.again || /\S\s+\d+\s+re\.[^.]+$/i.test(p.file_name) ? 'repost' : 'new',
+  })).sort((a, b) => a.t - b.t);
+  const days = Array.from({ length: count }, (_, i) => nextDay(today, i)).map(day => ({ day, open: utc(`${day}T${FIRST_HOUR}`), end: utc(`${nextDay(day, 1)}T00:00`) }));
+  return slotGrid(posts, days, now, limit).map(r => ({ ...r, posts: posts.filter(p => p.day === r.day) }));
 }
