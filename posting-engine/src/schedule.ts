@@ -233,10 +233,10 @@ export async function schedule(run: Run, input: ScheduleInput) {
         if (info && !checkYoutube(info).length && thumbs.has(v.f.id)) { yt = v; break; }
       }
     } else {
-      // A version that is on YouTube already, or on its way there, is left alone
+      // A version that is on YouTube already, or on its way there, is left alone. A cancelled one isn't there, so it goes again
       const there = await run.all<{ video_md5: string; unique_key: string }>(
-        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND (unique_key IN (SELECT value FROM json_each(?))
-           OR (${ACTIVE} AND status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
+        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND ${ACTIVE} AND (unique_key IN (SELECT value FROM json_each(?))
+           OR (status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
         dry ? 1 : 0, JSON.stringify(real.map(ytKey)), JSON.stringify(real.map(v => v.f.md5Checksum)));
       for (const v of real) {
         if (there.some(t => t.video_md5 === v.f.md5Checksum || t.unique_key === ytKey(v))) continue;

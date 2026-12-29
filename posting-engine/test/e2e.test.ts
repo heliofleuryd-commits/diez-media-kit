@@ -529,6 +529,21 @@ describe('posting engine', () => {
     await w.call('youtube-auto', { on: false });
   });
 
+  test('YouTube: a cancelled version goes there again when it is scheduled again, one still queued there does not', async () => {
+    const v = video('YTAGAIN', 2), at = slot();
+    assert.equal((await plan(v, at)).data.youtube, 2);
+    await w.call('cancel-batch', { id: (await posts(v))[0].batch_id });
+    assert.equal(await statuses(v), 'f:cancelled i:cancelled i:cancelled y:cancelled y:cancelled');
+    assert.equal((await plan(v, at)).data.youtube, 2, 'both again');
+    const open = async (platform: string) => (await posts(v)).filter((p: any) => p.platform === platform && p.status === 'scheduled');
+    assert.equal((await open('youtube')).length, 2);
+    for (const p of await open('instagram')) await w.call('cancel', { id: p.id });
+    await w.call('cancel', { id: (await open('youtube')).find((p: any) => p.version === 1).id });
+    assert.equal((await plan(v, at)).data.youtube, 1, 'only the version that is no longer queued on YouTube');
+    assert.deepEqual((await open('youtube')).map((p: any) => p.version).sort(), [1, 2]);
+    for (const id of new Set((await posts(v)).map((p: any) => p.batch_id))) await w.call('cancel-batch', { id });
+  });
+
   test('YouTube on its own: many versions, each at its own time and title, without Instagram', async () => {
     const v = video('YTONLY', 4), at = slot(), before = f.media.length;
     const item = (i: number, min: number, caption = `Title ${i}\n\n#gta6`) => ({ fileId: v.files[i].id, at: toSpain(at + min * MIN), caption });
