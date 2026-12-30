@@ -151,7 +151,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), path = url.pathname;
   const now = Date.now(), ball = new Run(spaceEnv(env, 'football'), now);
   // The page says which side it is on with a cookie, so pictures and sign-in links carry it too
-  const football = /(?:^|; )diez_space=football(?:;|$)/.test(req.headers.get('Cookie') ?? '');
+  // Its own requests also say it in a header, which wins: the cookie is shared by every open tab, and a tab left on gaming must never act on football
+  const side = req.headers.get('X-Diez-Space'), football = side ? side === 'football' : /(?:^|; )diez_space=football(?:;|$)/.test(req.headers.get('Cookie') ?? '');
   const run = football ? ball : new Run(env, now);
   if (path.startsWith('/media/')) return path.startsWith('/media/ball/') ? media(req, ball, path.replace('/ball', '')) : media(req, new Run(env, now), path);
   if (path.startsWith('/watch/')) {

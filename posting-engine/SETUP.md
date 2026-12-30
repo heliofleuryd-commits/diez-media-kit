@@ -90,3 +90,10 @@ Lets Claude see the queue and schedule, move and cancel posts from any chat, wit
 2. Press **Connect** and approve with the diez.gg admin password. It lasts while it is used at least once every 6 months. Changing `ADMIN_JWT_SECRET` in Vercel disconnects it (and logs out the admin pages).
 
 Test it with `npm ci && npx next build` in the folder above, then `npm run test:connector` here.
+
+## Trying a design change before it goes live
+
+1. `node test/demo.ts` starts the real app with made-up videos at http://localhost:8787/upload (password in `test/worker.ts`). It has its own throwaway database, so nothing real can be posted and the live database is not read.
+2. `test/look.mjs` opens it as an iPhone, light or dark, with a slow network, and takes screenshots. It needs Playwright, which cloud sessions have.
+3. Let a few people or agents use it for real tasks, each with their own view: daily use, how it looks in light and dark, and trying to break it (slow network, quick taps, two tabs, small phone). Ask each: is this good UX or not, and why?
+4. Fix what they find, run the tests, then deploy.

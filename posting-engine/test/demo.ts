@@ -37,6 +37,13 @@ exportsOf('BP ROLLS', 12, 20, false);
 const real = join(tmpdir(), 'diez-demo.mp4');
 if (existsSync(real)) { const data = readFileSync(real); for (const x of f.files) if (x.name.startsWith('BP ROLLS 1.')) x.data = data; }
 exportsOf('3 CARS', 10, 400, false);
+// Football's own folder, so the switch at the top has another side to show
+const ballRoot = f.folder('DiezBall', 'root');
+for (const [name, hours] of [['KANE', 3], ['MESSI 20', 8], ['GUARDIOLA', 30], ['VOZINHA', 60]] as const) {
+  f.add(ballRoot, `${name}.mp4`, mp4({ seconds: 70, seed: name.length * 7 })).created = Date.now() - hours * 3_600_000;
+  f.add(ballRoot, `${name}.jpg`, jpg, 'image/jpeg');
+  f.add(ballRoot, `${name}.txt`, `The story of ${name} nobody told you ⚽\n\n#football`, 'text/plain');
+}
 const w = await startWorker(f, {}, 8787);
 // One video halfway through its posts, with a failure, and one for later today
 await w.call('login', { password: PASSWORD });
@@ -48,6 +55,12 @@ const send = async (name: string, at: number, gap: number, caption?: string) => 
 };
 await send('FOCUS MODE', first, 1);
 await send('BP ROLLS', first + 240 * MIN, 1, 'BULLETPROOF Rolls Royce in GTA 6!');
+const ball = { cookie: 'admin_token=good.admin.token; diez_space=football' };
+for (const [i, name] of ['KANE', 'MESSI 20'].entries()) {
+  const x = f.files.find(y => y.name === `${name}.mp4`)!;
+  const r = await w.call('schedule', { folderId: ballRoot, startAt: toSpain(first + (300 + i * 60) * MIN), gapMinutes: 60, items: [{ fileId: x.id }] }, ball);
+  if (r.status !== 200) console.error('football', r.data);
+}
 for (const text of ['Bugatti hidden at the docks\nOpen with the police chase', 'https://www.youtube.com/shorts/elBzwf9QbK0', 'https://www.instagram.com/reel/ABC123/ great hook, copy the first 3 seconds', 'https://www.tiktok.com/@someone/video/6718335390845095173']) await w.call('idea', { text });
 for (let t = first - 15 * MIN; t <= first + 7 * MIN; t += MIN) await w.tick(t);
 console.log(`Ready: ${w.url}/upload  password: ${PASSWORD}`);
