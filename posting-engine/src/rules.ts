@@ -70,6 +70,12 @@ export function parseVersion(name: string): { base: string; version: number | nu
   return m ? { base: m[1].trim().toLowerCase(), version: Number(m[2]) } : { base: stem(name).trim().toLowerCase(), version: null };
 }
 
+/** "TWO BANKS 3 RE" and "TWO BANKS RE" are remakes of "two banks". */
+export const isRemake = (name: string) => /\sre$/i.test(stem(name).trim());
+export const original = (name: string) => stem(name).trim().toLowerCase().replace(/(\s+\d{1,3})?\s+re$/, '');
+/** A caption's first line, to compare with what is on the Page. */
+export const titleOf = (caption: string) => caption.trim().split('\n')[0].slice(0, 120).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 /** Highest number of posts in any rolling 24 hours that includes at least one of the new posts. */
 export function peak24h(existing: number[], added: number[]): number {
   const all = [...existing, ...added].sort((a, b) => a - b);

@@ -4,7 +4,7 @@ import { randomToken } from './crypto.ts';
 import { recentNotices } from './notify.ts';
 import { setCover } from './platforms/youtube.ts';
 import type { VideoInfo } from './mp4.ts';
-import { checkCaption, checkFacebook, checkInstagram, checkThumb, checkYoutube, parseVersion, peak24h, stem } from './rules.ts';
+import { checkCaption, checkFacebook, checkInstagram, checkThumb, checkYoutube, isRemake, original, parseVersion, peak24h, stem, titleOf } from './rules.ts';
 import { parseSpain, peakTimes } from './time.ts';
 
 /** A message for Diez, not a crash. */
@@ -61,6 +61,28 @@ function withVersions(videos: DriveFile[], env: Run['env']) {
   }).sort((a, b) => (a.version ?? 999) - (b.version ?? 999));
 }
 
+// ---- Facebook takes a video once: a new one, or a remake Diez marks as more than 30% different (Helio, 2026-12-30) ----
+interface OnFacebook { key: string; name: string; remake: boolean }
+const onFacebookNow = async (run: Run): Promise<OnFacebook[]> => (await run.all<{ unique_key: string; dry_run: number }>(
+  `SELECT unique_key, dry_run FROM posts WHERE platform = 'facebook' AND ${ACTIVE}`)).filter(p => Boolean(p.dry_run) === isDry(run.env)).map(p => {
+  const base = p.unique_key.replace(/^(dry:)?fb:[^:]*:/, '');
+  return { key: p.unique_key, name: original(base), remake: isRemake(base) };
+});
+const REMAKE = 'remakes stay off it, unless more than 30% of the video is different', THERE = 'already posted or queued there';
+/** Why this video would be a repeat there. final: marking it as different doesn't change that. */
+function facebookRepeat(there: OnFacebook[], key: string, base: string, folder: string): { why: string; final: boolean } | null {
+  const remake = isRemake(base) || /\bremakes?\b/i.test(folder), name = original(base);
+  if (there.some(p => p.key === key)) return { why: THERE, final: true };
+  if (remake && there.some(p => p.remake && p.name === name)) return { why: 'a remake of this video is already posted or queued there', final: true };
+  if (remake) return { why: REMAKE, final: false };
+  return there.some(p => p.name === name) ? { why: THERE, final: false } : null;
+}
+/** Titles live on the Page, also of what was posted there by hand: the newest 50, read every hour (stats.ts). */
+export async function pageTitles(run: Run, after = 0): Promise<Set<string>> {
+  const { posts = [] } = JSON.parse(await getSetting(run, 'page_posts') ?? '{}') as { posts?: [number, string, string | null][] };
+  return new Set(posts.filter(p => p[0] > after).map(p => titleOf(p[1])).filter(Boolean));
+}
+
 // ---- One folder, for the page: newest uploads first ----
 const uploaded = (f: DriveFile) => Date.parse(f.createdTime ?? '') || 0;
 export async function folderView(run: Run, id: string) {
@@ -70,13 +92,12 @@ export async function folderView(run: Run, id: string) {
   const used = videos.length ? await run.all<{ video_md5: string; status: string; due_at: number; published_at: number | null }>(
     `SELECT video_md5, status, due_at, published_at FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}
        AND video_md5 IN (SELECT value FROM json_each(?))`, isDry(run.env) ? 1 : 0, JSON.stringify(videos.map(v => v.f.md5Checksum ?? ''))) : [];
-  const onFacebook = new Set((await run.all<{ unique_key: string }>(`SELECT unique_key FROM posts WHERE platform = 'facebook' AND ${ACTIVE} AND substr(unique_key, 1, ?1) = ?2`,
-    `${prefix}fb:${id}:`.length, `${prefix}fb:${id}:`)).map(p => p.unique_key.slice(`${prefix}fb:${id}:`.length)));
+  const there = videos.length && !isFootball(run.env) ? await onFacebookNow(run) : [], folder = videos.length ? await folderName(run, id) : '';
   const kit = (base: string) => {
     const t = coverOf(c, base);
     return {
       thumb: t && { id: t.id, ...checkThumb({ size: Number(t.size ?? 0), ...t.imageMediaMetadata }) },
-      captionId: captionOf(c, base)?.id ?? null, onFacebook: onFacebook.has(base),
+      captionId: captionOf(c, base)?.id ?? null, facebook: isFootball(run.env) ? null : facebookRepeat(there, `${prefix}fb:${id}:${base}`, base, folder),
     };
   };
   return {
@@ -144,6 +165,8 @@ export interface ScheduleInput {
   caption?: string; autoShift?: boolean; confirm?: boolean;
   /** Post versions again that are already on Instagram, with "NAME 3 REPOST.jpg" and "NAME 3 REPOST.txt". Instagram only. */
   repost?: boolean;
+  /** A remake, or a video Facebook had before: more than 30% of it is different, so it may go there. */
+  facebookDifferent?: boolean;
 }
 
 export async function schedule(run: Run, input: ScheduleInput) {
@@ -215,9 +238,11 @@ export async function schedule(run: Run, input: ScheduleInput) {
   // Trial reels are only a try-out on Instagram: they never go on to Facebook or YouTube
   const isTrial = (v: typeof all[number]) => items.find(x => x.fileId === v.f.id)?.trial === true, real = again ? [] : picked.filter(v => !isTrial(v));
   let fb: typeof all[number] | null = null, fbNote = '';
+  const repeat = isFootball(env) || !real.length ? null : facebookRepeat(await onFacebookNow(run), `${prefix}fb:${folderId}:${base}`, base, name);
   if (isFootball(env)) fbNote = 'football goes to Instagram and YouTube';
   else if (!real.length) fbNote = `${again ? 'reposts' : 'trial reels'} stay on Instagram`;
-  else if (await run.first(`SELECT 1 FROM posts WHERE platform = 'facebook' AND dry_run = ? AND ${ACTIVE} AND unique_key = ?`, dry ? 1 : 0, `${prefix}fb:${folderId}:${base}`)) fbNote = 'already posted or queued there';
+  else if (repeat && (repeat.final || input.facebookDifferent !== true)) fbNote = repeat.why;
+  else if (input.facebookDifferent !== true && await onPage(run, real.map(v => captions.get(v.f.id)!))) fbNote = 'the Page already has a post with this title';
   else for (const v of real) {
     const bad = (await checkVideo(run, v.f)).facebook;
     if (!bad.length && thumbs.has(v.f.id)) { fb = v; break; }
@@ -297,6 +322,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
     youtube: ytAll.length,
   };
 }
+
+const onPage = async (run: Run, texts: string[]) => { const titles = await pageTitles(run); return texts.some(t => titles.has(titleOf(t))); };
 
 // ---- Changing the queue ----
 export async function cancelPost(run: Run, id: string) {

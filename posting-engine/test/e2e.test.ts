@@ -193,20 +193,20 @@ describe('posting engine', () => {
       // Unticked in Instagram's terms: no AI label, no paid partnership, not a trial
       assert.deepEqual(Object.keys(sent).filter(k => /ai_gen|paid|branded|trial/.test(k)), []);
     }
-    assert.equal((await w.call(`folder?id=${id}`)).data.kits['bp rolls'].onFacebook, true);
+    assert.equal((await w.call(`folder?id=${id}`)).data.kits['bp rolls'].facebook.final, true);
   });
 
   test('each version gets its own cover and caption; one without files uses the shared ones', async () => {
     const id = f.folder('OWN KITS', root), at = slot(), text = (s: string) => new TextEncoder().encode(s);
-    const files = [1, 2, 3].map(n => f.add(id, `FOCUS MODE ${n}.mp4`, mp4({ seed: ++seed % 250, size: 100_000 + seed })));
+    const files = [1, 2, 3].map(n => f.add(id, `CHILL MODE ${n}.mp4`, mp4({ seed: ++seed % 250, size: 100_000 + seed })));
     for (const n of ['', ' 1', ' 2']) {
-      f.add(id, `FOCUS MODE${n}.jpg`, new Uint8Array(5000).fill(++seed), 'image/jpeg');
-      f.add(id, `FOCUS MODE${n}.txt`, text(`own kit${n}`), 'text/plain');
+      f.add(id, `CHILL MODE${n}.jpg`, new Uint8Array(5000).fill(++seed), 'image/jpeg');
+      f.add(id, `CHILL MODE${n}.txt`, text(`own kit${n}`), 'text/plain');
     }
     const seen = (await w.call(`folder?id=${id}`)).data;
     assert.deepEqual(seen.videos.filter((v: any) => v.ownCaption && v.ownThumb).map((v: any) => v.version).sort(), [1, 2]);
     const go = (items: object[]) => w.call('schedule', { folderId: id, items, startAt: toSpain(at), gapMinutes: 10 });
-    assert.match((await go([{ fileId: files[0].id }, { fileId: files[1].id, caption: '#a '.repeat(31) }])).data.problems.join(), /FOCUS MODE 2\.mp4: .*31 hashtags/);
+    assert.match((await go([{ fileId: files[0].id }, { fileId: files[1].id, caption: '#a '.repeat(31) }])).data.problems.join(), /CHILL MODE 2\.mp4: .*31 hashtags/);
     const r = await go([{ fileId: files[0].id }, { fileId: files[1].id, caption: 'typed for 2' }, { fileId: files[2].id }]);
     assert.equal(r.status, 200, JSON.stringify(r.data));
     f.views[md5(files[1].data)] = 70; f.canReadViews = false; // Likes decide until the key can read views
@@ -716,6 +716,38 @@ describe('posting engine', () => {
     assert.match((await plan(v, at2 + 5 * MIN, { items, repost: true })).data.error, /already in the queue/);
     await run(at2 - 30 * MIN, at2 + 2 * MIN);
     assert.equal((await posts(v)).filter((p: any) => p.platform === 'instagram' && p.status === 'posted').length, 2);
+  });
+
+  test('Facebook gets no repeats: remakes, videos it had before and titles already on the Page stay off, unless marked as different', async () => {
+    const one = (folder: string, name: string, title = name) => {
+      const id = f.folder(folder, root), file = f.add(id, `${name}.mp4`, mp4({ seed: ++seed % 250, seconds: 60, size: 100_000 + seed }));
+      f.add(id, 'thumb.jpg', new Uint8Array(5000).fill(7), 'image/jpeg'); f.add(id, 'caption.txt', `${title}\n\n#gta6`, 'text/plain');
+      return { id, files: [file], caption: `${title}\n\n#gta6` };
+    };
+    const at = slot(), kit = async (v: V) => Object.values((await w.call(`folder?id=${v.id}`)).data.kits as Record<string, any>)[0].facebook;
+    const fresh = one('NEWBANK', 'NEWBANK 1'), byHand = one('HANDMADE', 'HANDMADE 1', 'Posted by hand meanwhile');
+    assert.equal(await kit(fresh), null);
+    for (const v of [fresh, byHand]) assert.equal((await plan(v, at)).data.facebook, null, 'a new video goes');
+    // The same video from another folder, and remakes by file name and by folder name
+    const moved = one('NEWBANK COPY', 'NEWBANK 2'), re = one('SETS', 'NEWBANK 3 RE'), re2 = one('SETS 2', 'NEWBANK 4 RE'), never = one('VIRAL REMAKES', 'OLDTHING 1');
+    assert.match((await plan(moved, at + MIN)).data.facebook, /already posted or queued/);
+    for (const v of [re2, never]) { assert.equal((await kit(v)).final, false); assert.match((await plan(v, at + 2 * MIN)).data.facebook, /remakes stay off it/); }
+    // Marked as more than 30% different: it goes, but only one remake of a video
+    assert.equal((await plan(re, at + 3 * MIN, { facebookDifferent: true })).data.facebook, null);
+    const re3 = one('SETS 3', 'NEWBANK 5 RE');
+    assert.equal((await kit(re3)).final, true);
+    assert.match((await plan(re3, at + 4 * MIN, { facebookDifferent: true })).data.facebook, /a remake of this video is already/);
+    await run(at - 95 * MIN, at + 30 * MIN);
+    // Helio posts one on the Page himself before its hour is over; the hourly run sees it
+    f.pageMessage = 'Posted by HAND, meanwhile!\n\n#gta6';
+    await w.tick(at + 40 * MIN, 'stats');
+    await run(at + 41 * MIN, at + 75 * MIN);
+    assert.equal(await statuses(fresh), 'f:posted i:posted'); assert.equal(await statuses(re), 'f:posted i:posted');
+    assert.equal(await statuses(byHand), 'f:skipped i:posted'); assert.equal(fbPosts(byHand).length, 0);
+    for (const v of [moved, re2, never, re3]) { assert.equal(await statuses(v), 'i:posted', 'Instagram is not touched'); assert.equal(fbPosts(v).length, 0); }
+    // From then on that title is known when scheduling
+    assert.match((await plan(one('ANOTHER NAME', 'ANOTHER NAME 1', 'Posted by hand meanwhile'), at + DAY)).data.facebook, /already has a post with this title/);
+    f.pageMessage = 'Planned in Meta\n\n#gta6';
   });
 
   test('ideas: shared from the phone, or written down', async () => {

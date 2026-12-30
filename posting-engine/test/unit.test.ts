@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { videoTexts } from '../src/platforms/youtube.ts';
 import { test } from 'node:test';
-import { checkCaption, checkFacebook, checkInstagram, parseVersion, peak24h } from '../src/rules.ts';
+import { checkCaption, checkFacebook, checkInstagram, isRemake, original, parseVersion, peak24h, titleOf } from '../src/rules.ts';
 import { parseSpain, peakTimes, toSpain } from '../src/time.ts';
 import { probe } from '../src/mp4.ts';
 import { readStatus } from '../src/platforms/facebook.ts';
@@ -129,4 +129,10 @@ test('slot grid: rows from the database count as trial, repost or new, on their 
   assert.deepEqual([g[0].new, g[0].free, g[0].held], [1, 46, 3]); // The 4 just after midnight share their 24 hours with today
   assert.deepEqual([g[1].trial, g[1].repost, g[1].new, g[1].free], [1, 2, 1, 46]);
   assert.deepEqual(g[1].posts.map((p: any) => p.kind), ['new', 'repost', 'repost', 'trial']); assert.equal(g[0].posts[0].live, true);
+});
+
+test('remakes are known by name, titles match whatever their capitals and emoji', () => {
+  assert.deepEqual(['TWO BANKS 3 RE.mp4', 'TWO BANKS RE', 'TWO BANKS 3.mp4', 'STORE 1.mp4', 'FIRE.mp4'].map(isRemake), [true, true, false, false, false]);
+  assert.deepEqual(['TWO BANKS 3 RE.mp4', 'TWO BANKS RE', 'two banks'].map(original), ['two banks', 'two banks', 'two banks']);
+  assert.equal(titleOf('\uFEFFSECRET Loot in GTA 6! 🤯\n\n#gta6'), titleOf('Secret loot, in GTA 6'));
 });
