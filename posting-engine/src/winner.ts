@@ -2,6 +2,8 @@
 import { DAY, HOUR, getSetting, isDry, putSetting, winnerDelay, type Run } from './env.ts';
 import { graphGet, MetaError, userToken } from './meta.ts';
 import { videoStats } from './platforms/youtube.ts';
+import { titleOf } from './rules.ts';
+import { pageTitles } from './schedule.ts';
 
 interface Media { id: string; like_count?: number; comments_count?: number; insights?: { data?: { name: string; values?: { value?: number }[] }[] } }
 
@@ -32,7 +34,7 @@ export async function readStats(run: Run): Promise<{ views: boolean }> {
 const OPEN = "('scheduled', 'preparing', 'ready', 'publishing')";
 // The + makes it look inside the batch, not go through every Instagram post. It runs every minute.
 const DUE = `
-  SELECT f.batch_id, b.video_name, MAX(i.published_at) AS last, MAX(f.platform = 'facebook') AS fb, MAX(f.platform = 'youtube') AS yt
+  SELECT f.batch_id, b.video_name, b.created_at AS made, MAX(i.published_at) AS last, MAX(f.platform = 'facebook') AS fb, MAX(f.platform = 'youtube') AS yt
   FROM posts f JOIN batches b ON b.id = f.batch_id JOIN posts i ON i.batch_id = f.batch_id AND i.platform = 'instagram' AND i.status = 'posted'
   WHERE f.platform <> 'instagram' AND f.status = 'waiting' AND f.dry_run = ?1
     AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.batch_id = f.batch_id AND +o.platform = 'instagram' AND o.status IN ${OPEN})
@@ -52,7 +54,7 @@ interface Best { file_name: string; version: number | null; video_md5: string; v
 
 export async function pickWinner(run: Run) {
   const dry = isDry(run.env), { now } = run;
-  const f = await run.first<{ batch_id: string; video_name: string; last: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - winnerDelay(run.env));
+  const f = await run.first<{ batch_id: string; video_name: string; made: number; last: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - winnerDelay(run.env));
   if (!f || await getSetting(run, 'paused')) return;
   if (!dry) {
     try { await readStats(run); }
@@ -64,6 +66,9 @@ export async function pickWinner(run: Run) {
   // Nothing for Facebook: YouTube, which takes longer videos, gets its own pick next minute
   if (!p) return void await run.exec("UPDATE posts SET status = 'skipped', note = ? WHERE batch_id = ? AND platform = ? AND status = 'waiting'",
     `No posted version fits ${f.fb ? 'Facebook' : 'YouTube'}`, f.batch_id, f.fb ? 'facebook' : 'youtube');
+  // Posted on the Page by hand since it was scheduled: never a second time
+  if (f.fb && (await pageTitles(run, f.made)).has(titleOf(p.caption)))
+    return void await run.exec("UPDATE posts SET status = 'skipped', note = 'The Page already has this video' WHERE batch_id = ? AND platform = 'facebook' AND status = 'waiting'", f.batch_id);
   const why = p.views !== null ? `${p.views} views` : p.likes !== null ? `${p.likes} likes and comments, views can't be read yet` : 'no numbers yet';
   await run.batch([
     run.stmt(`UPDATE posts SET status = 'scheduled', due_at = ?, version = ?, file_name = ?, video_md5 = ?, video_asset_id = ?, thumb_asset_id = ?, own_caption = ?, note = ?

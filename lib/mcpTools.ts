@@ -26,7 +26,7 @@ interface State {
 interface Video { id: string; name: string; base: string; version: number | null; ownThumb: string | null; ownCaption: string | null; used: { status: string; due_at: number } | null }
 interface Folder {
   name: string; folders: { id: string; name: string }[]; videos: Video[];
-  kits: Record<string, { thumb: { id: string; errors: string[] } | null; captionId: string | null }>;
+  kits: Record<string, { thumb: { id: string; errors: string[] } | null; captionId: string | null; facebook?: { why: string; final: boolean } | null }>;
 }
 
 const spain = (ms: number) => toSpain(ms).replace('T', ' ');
@@ -98,6 +98,7 @@ const scheduleInput = z.object({
   platforms: z.array(platform).min(1).optional().describe('Leave out for the usual: gaming on all three, football on Instagram and YouTube. ["youtube"] alone works too.'),
   youtubeMinutesBefore: z.number().int().min(0).max(1440).optional().describe('How long before Instagram it goes on YouTube. Usual: 5 for football, 0 for gaming.'),
   repost: z.boolean().optional().describe('Post again a version that is already on Instagram. Instagram only.'),
+  facebookDifferent: z.boolean().optional().describe('Facebook only takes new videos. Set true only if the user says that more than 30% of this remake or repeated video is different from what the Page has.'),
   overLimit: z.enum(['refuse', 'move']).default('refuse').describe('If Instagram\'s 50 in 24 hours would be passed: refuse, or let the ones over it move to the next free slot'),
   preview: z.boolean().describe('true = check everything and show the plan, queue nothing'),
 }).strict();
@@ -129,18 +130,19 @@ async function schedulePosts(a: ScheduleArgs) {
       if (x.v.used && !onlyYoutube && !(a.repost && x.v.used.status === 'posted')) problems.push(x.v.used.status === 'posted' ? 'already on Instagram' : `already in the queue for ${spain(x.v.used.due_at)}`);
       if (before.posts.some(p => p.platform === 'youtube' && p.video === x.v.id && p.status !== 'waiting' && (isOpen(p) || p.status === 'posted')) && wanted.has('youtube') && (early > 0 || onlyYoutube) && !x.trial) problems.push('already on YouTube or in its queue: leave youtube out');
       if (Math.min(onlyYoutube ? Infinity : at[i], wanted.has('youtube') && !x.trial ? ytAt(i) : Infinity) < before.now + 15 * MIN) problems.push('less than 15 minutes from now');
+      const seen = f.kits[x.v.base]?.facebook, notFb = [...(seen && (seen.final || !a.facebookDifferent) ? [seen.why] : []), ...check.facebook].join('; ');
       const caption = x.caption?.trim() || (x.v.ownCaption || f.kits[x.v.base]?.captionId ? (await studio<{ caption: string }>(c, `caption?id=${x.v.ownCaption ?? f.kits[x.v.base].captionId}`)).caption : '');
       return {
         file: x.v.name, ...(onlyYoutube ? {} : { instagram: spain(at[i]) }), ...(wanted.has('youtube') && !x.trial ? { youtube: spain(ytAt(i)) } : {}),
         ...(x.trial ? { trial: true } : {}), title: caption.split('\n')[0],
         ...(problems.length ? { problems } : {}), ...(check.warnings.length ? { warnings: check.warnings } : {}),
-        ...(wanted.has('facebook') && !x.trial && check.facebook.length ? { notForFacebook: check.facebook.join('; ') } : {}),
+        ...(wanted.has('facebook') && !x.trial && notFb ? { notForFacebook: notFb } : {}),
       };
     };
     const plan: Awaited<ReturnType<typeof row>>[] = [];
     for (let i = 0; i < videos.length; i += 5) plan.push(...await Promise.all(videos.slice(i, i + 5).map((x, j) => row(x, i + j)))); // The engine reads each new file from Drive
     return {
-      nothingQueuedYet: true, plan, ...(wanted.has('facebook') ? { facebook: 'best version, 1 hour after the last Instagram post' } : {}),
+      nothingQueuedYet: true, plan, ...(wanted.has('facebook') ? { facebook: 'best version, 1 hour after the last Instagram post, unless notForFacebook says why not or the Page has a post with this title' } : {}),
       ...(peak > IG_LIMIT ? { overLimit: `${peak} Instagram posts in one 24-hour stretch, the limit is ${IG_LIMIT}` } : {}), ...(before.paused ? { queueStopped: before.paused } : {}),
     };
   }
@@ -161,7 +163,7 @@ async function schedulePosts(a: ScheduleArgs) {
       }
       if (!onlyYoutube) await studio(c, 'schedule', {
         // The engine goes by version number, so a list in another order is sent with the times it asks for below
-        folderId: f.id, startAt: toSpain(at[g[0]]), gapMinutes: a.gapMinutes, repost: a.repost, autoShift: a.overLimit === 'move', confirm: a.overLimit === 'move',
+        folderId: f.id, startAt: toSpain(at[g[0]]), gapMinutes: a.gapMinutes, repost: a.repost, facebookDifferent: a.facebookDifferent, autoShift: a.overLimit === 'move', confirm: a.overLimit === 'move',
         items: g.map(i => ({ fileId: videos[i].v.id, caption: videos[i].caption, trial: videos[i].trial })),
       });
       done.push(...g);

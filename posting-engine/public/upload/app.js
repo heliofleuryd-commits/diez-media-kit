@@ -585,6 +585,7 @@ function renderComposer() {
   looking = x.id;
   if (composing !== base) {
     composing = base;
+    $('different').checked = false;
     $('result').replaceChildren();
     if (!$('start').value || $('start').value < toInput(Date.now() + 16 * 60_000)) {
       $('start').value = toInput(nextStart && nextStart > Date.now() + 16 * 60_000 ? nextStart : Math.ceil((Date.now() + 30 * 60_000) / 900_000) * 900_000);
@@ -632,7 +633,9 @@ function renderComposer() {
   $('go').disabled = Boolean(loading || blank);
   $('go').textContent = loading ? 'Checking the videos…' : blank ? (capKey(blank) === base ? 'Add a caption first' : `${short(blank)} needs a caption`) : `Schedule ${plural(list.length, 'reel')}${state?.dry ? ' (practice)' : ''}`;
   const fits = list.filter(v => coverSrc(v) && !checks.get(v.id)?.facebook?.length), long = list.map(v => checks.get(v.id)?.facebook?.[0]).find(Boolean);
-  const [fb, bad] = kit.onFacebook ? ['Facebook already has this video.']
+  const again = kit.facebook; // Why Facebook would see it twice
+  $('different-box').hidden = !again || again.final;
+  const [fb, bad] = again && (again.final || !$('different').checked) ? [`Not going to Facebook: ${again.why}.`]
     : !fits.length ? [`Not going to Facebook: ${long ?? 'it needs a thumbnail'}.`, true]
     : [list.length > 1 ? '1 hour after the last post, the version with the most views also goes to Facebook.' : 'It also goes to Facebook, 1 hour after Instagram.'];
   $('summary').textContent = state?.youtube.auto ? (space === 'football' ? `${fb} YouTube gets the best version too, at the same time, unless it already has this video.` : `${fb} YouTube gets every version too, each at the same time as Instagram.`) : fb;
@@ -658,12 +661,12 @@ $('make').onclick = async () => {
 };
 $('clear').onclick = () => { picks.clear(); renderPicks(); };
 $('gap').value = 1;
-for (const el of [$('gap'), $('start'), ...document.querySelectorAll('[name=timing]')]) el.oninput = renderComposer;
+for (const el of [$('gap'), $('start'), $('different'), ...document.querySelectorAll('[name=timing]')]) el.oninput = renderComposer;
 
 $('form').onsubmit = async e => {
   e.preventDefault();
   const body = {
-    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: timing() === 'peak', autoShift: $('shift').checked,
+    folderId: path.at(-1).id, startAt: $('start').value, gapMinutes: Number($('gap').value), peak: timing() === 'peak', autoShift: $('shift').checked, facebookDifferent: $('different').checked,
     items: chosen().map(x => ({ fileId: x.id, trial: trials.has(x.id), caption: capText(x) })),
   };
   $('result').replaceChildren();
