@@ -459,3 +459,30 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .slots tbody tr { border-top: 1px solid var(--line); } .slots th:first-child { padding-left: 0; text-align: left; } .slots tbody button { width: 100%; min-height: 42px; padding: 0; border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; white-space: nowrap; } .slots .today button { font-weight: 800; }
 .slots .zero { color: var(--dim); } .slots .sum { color: var(--dim); white-space: nowrap; } .slots .sum b { color: var(--text); } .slots .free { color: var(--good); } .slots td b { font-size: 15px; font-weight: 800; } .slots td small { display: block; font-size: 11px; line-height: 1.2; color: var(--dim); white-space: nowrap; } .slots table + p { padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 @media (max-width: 680px) { .slots table { font-size: 13px; } .slots th, .slots td { padding: 0 2px; } .slots .card { padding: 4px 14px 12px; } .slots summary.card { padding: 14px; } .slots thead th { font-size: 11px; } }
+
+/* Dark mode: follows the setting of the phone or computer. Everything that is black on light turns white here, so what sits on it turns black. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0e; --panel: #17171c; --soft: #22222a; --line: #2a2a33; --text: #f3f3f6; --dim: #a0a0ae;
+    --accent: #f3f3f6; --accent-2: #a78bfa; --good: #4ade80; --warn: #fdba74; --bad: #fb7185; --shadow: none;
+  }
+  .btn.primary, .count, .tag.pick, .tile input:checked ~ .pic .box, #toast p, .idea-filter [aria-pressed=true], #tab-queue[aria-pressed=true], #tab-log[aria-pressed=true], .tabs button[aria-selected=true], .pop-day,
+  .dates .today.has > .num, .dates [aria-pressed=true] > .num, .weekline [aria-pressed=true], .weekline [aria-pressed=true] small, .weekline .today[aria-pressed=true] small { color: #101014; }
+  #tab-queue[aria-pressed=true] { background: var(--text); }
+  .btn:hover:not(:disabled) { border-color: #3a3a46; background: var(--soft); } .btn.primary:hover:not(:disabled) { background: #dcdce2; }
+  input:not([type=checkbox], [type=radio], [type=range]), select, textarea, .trial { border-color: #33333d; background: var(--panel); }
+  .trial[aria-pressed=true] { border-color: #1f6a94; background: #0c2f45; color: #7dd3fc; }
+  .seg, .space, .idea-filter button { background: #22222a; } .idea-filter [aria-pressed=true] { background: var(--accent); }
+  .seg button, .seg label span, .seg button small { color: var(--dim); } .seg button[aria-pressed=true], .seg input:checked + span, .space button[aria-pressed=true] { background: #3a3a46; color: var(--text); }
+  .pic { background: linear-gradient(150deg, #2a2a33, #1f1f26); color: #7d7d8a; } .stack.more::after { background: #3a3a46; }
+  .tag, .chip { background: #26262f; color: #c9c9d6; } .tag.good, .chip.good, .mark { background: #12301d; color: #4ade80; } .tag.warn { background: #3a2410; color: #fdba74; } .tag.pick { background: var(--accent); }
+  .chip.bad, .bad .mark { background: #3b1220; color: #fb7185; } .report .mark { background: #2b2145; color: #c4b5fd; } .chip.best { background: #ffd34d; color: #4a3200; } .ver.lead { background: #2b2410; } .steps i { background: #34343f; }
+  .steps .good { background: #16a34a; } .steps .bad { background: #e11d48; } .steps .now { background: var(--accent-2); } .fails svg { color: #fb7185; } .tick[aria-pressed=true] { color: #4ade80; }
+  .banner { background: #3a2410; color: #fdba74; } .banner.stop { background: #3b1220; color: #fda4af; } .banner.rest { background: var(--soft); color: var(--text); } .hero.bad { background: #8f1135; }
+  .top { background: rgb(11 11 14 / .84); } .tabs { background: rgb(28 28 34 / .97); box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 14px 34px rgb(0 0 0 / .5); } .tabs.held { box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 20px 44px rgb(0 0 0 / .6); }
+  .sheet { box-shadow: none; } .sheet.up::after, .sheet.down::after { background: linear-gradient(#0000, #0b0b0e); } .grab i { background: #3a3a46; } .grab:hover i { background: #6c6c78; }
+  .dates .other, .dates button:disabled, .weekline button:not(.has) .cell { color: #5f5f6c; } .weekline [aria-pressed=true]:not(.has) .cell { color: #101014; }
+  dialog, .pop-card, .tip { background: #1c1c22; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 24px 60px rgb(0 0 0 / .6); } dialog::backdrop, .pop .shade { background: rgb(0 0 0 / .6); } .mk-side .end { background: #1c1c22; }
+  .skel i { background: linear-gradient(100deg, #22222a 30%, #2e2e38 50%, #22222a 70%) 0 0 / 300% 100%; }
+}
