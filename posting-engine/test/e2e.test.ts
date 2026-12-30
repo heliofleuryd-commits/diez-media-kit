@@ -60,6 +60,9 @@ describe('posting engine', () => {
     const st = (await w.call('state', undefined, ball)).data;
     assert.equal(st.space, 'football'); assert.equal(st.posts.length, 0); assert.equal(st.youtube.wanted, 'Diez Ball');
     assert.equal((await w.call('root', undefined, ball)).data.path.at(-1).name, 'DiezBall');
+    // A tab left on gaming says so itself, whatever the shared cookie turned into
+    assert.equal((await w.call('state', undefined, { ...ball, 'X-Diez-Space': 'gaming' })).data.space, 'gaming');
+    assert.equal((await w.call('state', undefined, { cookie: 'admin_token=good.admin.token', 'X-Diez-Space': 'football' })).data.space, 'football');
     const r = await w.call('schedule', { folderId: folder, items: [{ fileId: file.id }], startAt: toSpain(at), gapMinutes: 1 }, { ...ball, 'X-Diez': '1' });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.match(r.data.facebook, /football goes to Instagram and YouTube/);

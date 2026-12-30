@@ -225,7 +225,7 @@ async function save(list) {
       const full = canvas(W, H);
       draw(full, d);
       const blob = await new Promise(r => full.toBlob(r, 'image/jpeg', .92));
-      const res = await fetch(`/upload/api/cover?id=${encodeURIComponent(d.id)}`, { method: 'POST', headers: { 'X-Diez': '1', 'Content-Type': 'image/jpeg' }, body: blob });
+      const res = await fetch(`/upload/api/cover?id=${encodeURIComponent(d.id)}`, { method: 'POST', headers: { 'X-Diez': '1', 'X-Diez-Space': document.body.classList.contains('football') ? 'football' : 'gaming', 'Content-Type': 'image/jpeg' }, body: blob });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`${d.label}: ${j.error ?? `server error (${res.status})`}`);
       d.saved = true;

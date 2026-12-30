@@ -20,8 +20,8 @@ class ApiError extends Error {
 async function api(path, body) {
   let res;
   try {
-    res = await fetch(`/upload/api/${path}`, body === undefined ? {} : {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Diez': '1' }, body: JSON.stringify(body),
+    res = await fetch(`/upload/api/${path}`, body === undefined ? { headers: { 'X-Diez-Space': space } } : {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Diez': '1', 'X-Diez-Space': space }, body: JSON.stringify(body),
     });
   } catch { throw new ApiError({ error: 'No connection to the server.' }); }
   const data = await res.json().catch(() => ({}));
@@ -85,6 +85,7 @@ function ask({ text, body, ok = 'Close', time, onOk }) {
 let timer;
 function showLogin() {
   clearInterval(timer);
+  for (const k of ['state', 'bank', 'stat']) for (const side of ['', '-football']) localStorage.removeItem(k + side); // Logged out: the plan is no longer kept here
   $('app').hidden = true;
   $('login').hidden = false;
 }
@@ -116,12 +117,30 @@ function showTab(name) { if (location.hash === `#${name}`) route(); else locatio
 // The cookie tells the server which side every request, picture and sign-in link belongs to.
 const space = localStorage.getItem('space') === 'football' ? 'football' : 'gaming';
 document.cookie = `diez_space=${space}; path=/upload; max-age=31536000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
-function renderSpace() {
+function renderSpace(side = swapping ?? space) {
   document.body.classList.toggle('football', space === 'football');
-  for (const s of ['gaming', 'football']) $(`space-${s}`).setAttribute('aria-pressed', String(s === space));
+  for (const s of ['gaming', 'football']) $(`space-${s}`).setAttribute('aria-pressed', String(s === side));
 }
-/** Everything on the page belongs to one side, so the other side is a fresh start. */
-function setSpace(s) { if (s === space) return; localStorage.setItem('space', s); location.hash = '#home'; location.reload(); }
+/** Everything on the page belongs to one side, so the other side is a fresh start, on the same tab. The switch moves first, and the old page stays, but can't be used, until the new one can be drawn. */
+let swapping = null, leaving = 0;
+function setSpace(s, key) {
+  if (s === (swapping ?? space)) return;
+  if (!swapping && chosen().length) return ask({ text: `Switch to ${s === 'football' ? 'football' : 'gaming'}? The versions you picked and what you typed for them are not kept.`, ok: 'Switch', onOk: () => { picks.clear(); setSpace(s, key); } });
+  const back = s === space && leaving; // Changed your mind before the page left
+  clearTimeout(leaving); leaving = 0;
+  swapping = back ? null : s;
+  localStorage.setItem('space', s);
+  renderSpace();
+  document.body.classList.toggle('swapping', !back);
+  for (const el of document.querySelectorAll('.page, #reels, #banners, .tabs, .top > :not(.space)')) el.inert = !back;
+  if (back) return;
+  leaving = setTimeout(() => {
+    leaving = 0;
+    const { name } = here();
+    if (key) sessionStorage.setItem('focus', s); // With the keyboard, you stay on the switch
+    history.replaceState(null, '', `#${TABS.includes(name) ? name : 'home'}`); location.reload();
+  }, calm() ? 0 : 200);
+}
 function route() {
   const { name, arg } = here(), step2 = name === 'reels' && arg === 'caption' && phone.matches && chosen().length > 0;
   const key = `${name}=${arg ?? ''}`, moved = key !== at, was = TABS.indexOf(at.split('=')[0]), to = TABS.indexOf(name);
@@ -236,7 +255,9 @@ function connections() {
 const dot = c => h('span', { class: `dot ${!c ? '' : c.on ? 'on' : 'off'}` });
 function renderConns() {
   const list = connections();
-  $('conns').replaceChildren(...list.map(([name, c]) => h('span', { class: 'conn' }, dot(c), name)));
+  // A phone shows one sign for all of them: red when any is off
+  const off = list.some(([, c]) => c && !c.on), all = list.every(([, c]) => c?.on);
+  $('conns').replaceChildren(icon('plug'), h('span', { class: `dot sum ${off ? 'off' : all ? 'on' : ''}` }), ...list.map(([name, c]) => h('span', { class: 'conn' }, dot(c), name)));
   $('conns').setAttribute('aria-label', `Connections: ${list.map(([n, c]) => `${n} ${!c ? 'checking' : c.on ? 'connected' : 'not connected'}`).join(', ')}`);
 }
 $('conns').onclick = () => ask({ body: [h('h2', {}, 'Connections'), h('ul', { class: 'rows' }, connections().map(([name, c]) => h('li', {}, dot(c),
@@ -309,11 +330,13 @@ function refilter() {
 $('on-date').onchange = e => { if (view) setRange(e.target.value || 'all'); };
 
 // ---- Bank: every video with versions that are not on Instagram, from all the folders at once ----
+let bankKept = false; // The list shown is the last one from this device
 let bankList = null, bankErr = '', focus = null; // focus: the video opened from the shelf
 async function loadBank(force) {
-  if (bankList && !force) return renderBank();
+  if (bankList && !force && !bankKept) return renderBank();
+  if (!bankList) { bankList = saved(`bank${SIDE}`); bankKept = Boolean(bankList); }
   renderBank();
-  try { bankList = (await api('bank')).videos; bankErr = ''; }
+  try { bankList = (await api('bank')).videos; bankErr = ''; bankKept = false; save(`bank${SIDE}`, bankList); }
   catch (err) { bankErr = err.resting ? 'The bank is back at 01:00, when the database starts its new day.' : err.message; }
   renderBank();
 }
@@ -727,20 +750,24 @@ function postRow(p) {
       }) }, 'Cancel')));
 }
 
-let lastState = '', stale = '';
+let lastState = '', stale = '', kept = false; // kept: what shows is the last answer from this device, until the server answers
 /** The last good answer, kept on this device: shown while the server can't be reached or the database rests. */
-const STATE_KEY = space === 'football' ? 'state-football' : 'state';
-const savedState = () => { try { return JSON.parse(localStorage.getItem(STATE_KEY) ?? 'null'); } catch { return null; } };
+const SIDE = space === 'football' ? '-football' : '', STATE_KEY = `state${SIDE}`;
+const saved = key => { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }, savedState = () => saved(STATE_KEY);
+const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Full: it just isn't kept */ } };
 async function refresh() {
   let s;
-  try { s = await api('state'); stale = ''; try { localStorage.setItem(STATE_KEY, JSON.stringify(s)); } catch { /* Full: it just isn't kept */ } }
+  try { s = await api('state'); stale = ''; save(STATE_KEY, s); }
   catch (err) {
     if (!$('login').hidden) throw err;
     s = state ?? savedState();
     if (!s) throw err;
     stale = `${err.resting ? 'The database has used up today\'s free allowance, so Diez Studio rests until 01:00.' : err.message} This is the plan as it was at ${when(s.now)}.${err.resting ? ' Posts already set up on Facebook still go out.' : ''}`;
   }
-  if (state && s.build !== state.build && !document.hidden && !picks.size && !document.querySelector('dialog[open]')) return location.reload(); // A newer version of the app is out
+  if (state && !kept && s.build !== state.build && !document.hidden && !picks.size && !document.querySelector('dialog[open]')) return location.reload(); // A newer version of the app is out
+  kept = false; paint(s);
+}
+function paint(s) {
   tick();
   const same = JSON.stringify({ ...s, now: 0, stale });
   if (same === lastState) return; // Keeps focus and scroll where they are
@@ -847,8 +874,8 @@ function goDay(day, top = true) { homeFresh = true; homeShow.day = day === toInp
 /** A tap on a day shows its videos underneath; when they are out of sight, the page moves to them. */
 function pickDay(d) {
   goDay(d, false);
-  const list = $('day-list');
-  if (!folded && list.getBoundingClientRect().top > innerHeight * .6) list.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+  const list = $('day-list'), y = list.getBoundingClientRect().top;
+  if (y < 60 || (!folded && y > innerHeight * .6)) list.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
 }
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 /** The calendar button at the top: Home, on today. */
@@ -1010,7 +1037,7 @@ function slotCard(today) {
     h('div', { class: 'card' }, h('table', { class: 'num' },
       h('thead', {}, h('tr', {}, ['Day', 'Trial', 'Repost', 'New', 'Free', 'Total'].map(t => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, rows.map(r => h('tr', { class: r.day === today ? 'today' : '' },
-        h('th', { scope: 'row' }, h('button', { type: 'button', onclick: () => pickDay(r.day) }, dayName(r.day, today))),
+        h('th', { scope: 'row' }, h('button', { type: 'button', onclick: () => { homeShow.platform = 'instagram'; homeShow.kind = ''; pickDay(r.day); } }, dayName(r.day, today))),
         ...(cut && r.day >= cut ? [h('td', { colspan: '5', class: 'zero' }, 'Too far ahead to count')] : [cell(r.trial), cell(r.repost), cell(r.new),
           h('td', { class: r.free ? 'free' : 'zero' }, h('b', {}, String(r.free)), r.free > 0 && r.from && h('small', {}, `from ${timeOnly.format(r.from)}`), r.held > 0 && h('small', {}, `${r.held} blocked`)),
           h('td', { class: 'sum' }, h('b', {}, String(r.trial + r.repost + r.new)), `/${limit}`)]))))),
@@ -1062,7 +1089,6 @@ function renderHome() {
       h('div', { class: 'seg', 'data-filter': 'platform', role: 'group', 'aria-label': 'Platform' }, pick('platform', '', 'All'), Object.keys(PLATFORM).map(p => pick('platform', p, PLATFORM[p]))),
       h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k)))))),
     h('div', { class: 'right' },
-    slotCard(today),
     h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub dayline' }, dayName(day, today), h('span', { class: 'dim num' }, [plural(ofDay.length, 'post'), ofDay.length > 0 && !kind && [freshOnDay > 0 && `${freshOnDay} new`, againOnDay > 0 && plural(againOnDay, 'repost')].filter(Boolean).join(', ')].filter(Boolean).join(' · '))), list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
     later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).slice(0, 3).map(([d, posts]) => {
       const re = posts.filter(p => kindOf(p) === 'repost').length, fresh = posts.length - re;
@@ -1073,6 +1099,7 @@ function renderHome() {
     old.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Before that'), old.map(c => h('div', { class: 'older' }, h('p', { class: 'dim num' }, dayName(dayOf(c.g.reduce((a, b) => (b.published_at ?? 0) > (a.published_at ?? 0) ? b : a)), today)), dayCard(c)))),
     isToday && homeShow.kind !== 'repost' && (earlierMore ? h('button', { class: 'btn big primary', onclick: loadEarlier }, earlier ? 'Show 10 more videos' : 'Show 10 earlier videos') : h('p', { class: 'dim' }, old.length ? 'That is every video Diez Studio has posted.' : 'No earlier videos to show.')),
     state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'))),
+    slotCard(today),
   ].flat().filter(Boolean));
   if (homeFresh) $('day-list').querySelectorAll(':scope > *').forEach((el, i) => el.style.setProperty('--i', i));
   homeFresh = false;
@@ -1234,8 +1261,9 @@ const swatch = name => { const k = h('i', { class: 'key' }); k.style.background 
 const meter = k => { const i = h('i'); i.style.width = `${Math.max(Math.min(k, 1), .015) * 100}%`; return h('span', { class: 'meter' }, i); };
 async function loadStats() {
   if (stat && Date.now() - statAt < 5 * 60_000) return renderStats();
+  stat ??= saved(`stat${SIDE}`);
   renderStats();
-  try { stat = await api('stats?days=30'); statAt = Date.now(); statErr = ''; }
+  try { stat = await api('stats?days=30'); statAt = Date.now(); statErr = ''; save(`stat${SIDE}`, stat); }
   catch (err) { statErr = err.resting ? 'The numbers are back at 01:00, when the database starts its new day.' : err.message; }
   renderStats();
 }
@@ -1408,8 +1436,21 @@ async function loadRoot() {
   catch (err) { drive = { error: err.message }; renderConns(); $('folder').replaceChildren(h('div', { class: 'card empty bad' }, err.message)); return; }
   await open();
 }
-$('space-gaming').onclick = () => setSpace('gaming'); $('space-football').onclick = () => setSpace('football');
+for (const s of ['gaming', 'football']) $(`space-${s}`).onclick = e => setSpace(s, e.detail === 0);
+/** Opening the app or changing sides: the last known page at once, or grey blocks, instead of an empty screen while the server answers. */
+function paintKept() {
+  if (state || !['state', 'state-football'].some(k => localStorage.getItem(k))) return; // Never logged in here
+  const s = savedState();
+  if (s) try { kept = true; paint(s); } catch { state = null; lastState = ''; }
+  if (!state) $('home').replaceChildren(h('div', { class: 'skels', id: 'loading', role: 'status', 'aria-label': 'Loading' }, Array.from({ length: 4 }, () => h('div', { class: 'card skel' }, h('i'), h('div', {}, h('i'), h('i'))))));
+  $('app').hidden = false;
+  renderConns(); route();
+  if (here().name === 'reels') loadBank(); if (here().name === 'stats') loadStats(); clearTimeout(arriving); if (here().name === 'ideas') loadIdeas(); // At once: nothing to slide out of the way
+}
 async function start() {
+  paintKept();
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('drawn')));
+  const focused = sessionStorage.getItem('focus'); sessionStorage.removeItem('focus'); if (focused === space) $(`space-${space}`).focus(); // The switch and the bar start in place, and only move when you do
   try { await refresh(); } catch (err) {
     if (!$('login').hidden) return;
     $('home').replaceChildren(h('div', { class: 'card calmcard' }, icon(err.resting ? 'calendar' : 'alert'), h('h2', {}, err.resting ? 'Back at 01:00' : 'Can\'t reach the server'),
