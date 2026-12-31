@@ -599,7 +599,7 @@ describe('posting engine', () => {
     assert.equal(on('Cover 2').cover, md5(jpg(9)), 'no new one, so it keeps its own');
   });
 
-  test('the phone: one message when a batch is out, and what goes wrong', async () => {
+  test('the phone: one message when a new video is out, and what goes wrong', async () => {
     const p = new Phone(f.url, 'one'); f.phones.push(p);
     assert.equal((await w.call('push-on', { ...p.subscription, endpoint: 'https://evil.example/x' })).status, 400, 'only real push servers');
     p.key = (await w.call('push')).data.key;
@@ -628,7 +628,7 @@ describe('posting engine', () => {
     assert.match(said('report')[0].url, /^\/upload#video=/);
     await w.call('youtube-auto', { on: false });
 
-    // YouTube on its own: one message when all of them are out, called after the video and not after the Drive folder
+    // YouTube on its own: only in the list, called after the video and not after the Drive folder
     const yt = async (v: V, start: number, gap: number) => assert.equal((await w.call('youtube-schedule', { folderId: v.id, name: 'FOLDER', items: v.files.map((x, i) => ({ fileId: x.id, at: toSpain(start + i * gap * MIN), caption: `${x.name} title` })) })).status, 200);
     const tube = video('TUBE', 4), atY = slot(), tubes = () => p.got.filter(n => /TUBE|FOLDER/.test(n.title));
     await yt(tube, atY, 30);
@@ -636,17 +636,35 @@ describe('posting engine', () => {
     assert.equal(await statuses(tube), 'y:posted y:posted y:posted y:ready');
     assert.deepEqual(tubes(), [], 'nothing while they are going out');
     await run(atY + 81 * MIN, atY + 130 * MIN);
-    assert.deepEqual(tubes().map(n => [n.kind, n.title]), [['report', 'TUBE: all 4 are live on YouTube ✅']]);
+    assert.deepEqual(tubes(), []);
+    assert.ok((await w.call('state')).data.notices.some((n: any) => n.title === 'TUBE: all 4 are live on YouTube ✅'));
     assert.equal((await w.call('state')).data.notices.filter((n: any) => n.title === 'Live on YouTube: FOLDER').length, 3, 'the others are in the list');
 
-    // One video on its own, with the next one close: only the last of them is a message
+    // Each new video is a message; a repost, a remake and a trial are not, even with nothing else around (31 December 2026)
     const solo = [video('SOLOA', 1), video('SOLOB', 1), video('SOLOC', 1)], atS = atY + DAY, solos = () => p.got.filter(n => n.title.includes('SOLO')).map(n => n.title);
     await yt(solo[0], atS, 1);
     await plan(solo[1], atS + 5 * MIN); await plan(solo[2], atS + 35 * MIN);
     await run(atS - 30 * MIN, atS + 30 * MIN);
-    assert.deepEqual(solos(), []);
+    assert.deepEqual(solos(), ['SOLOB: it is live ✅']);
     await run(atS + 31 * MIN, atS + 45 * MIN);
-    assert.deepEqual(solos(), ['SOLOC: it is live ✅']);
+    assert.deepEqual(solos(), ['SOLOB: it is live ✅', 'SOLOC: it is live ✅']);
+    const re = video('QUIET', 1), tryOut = video('QUIETTRIAL', 1), atQ = atS + 180 * MIN;
+    re.files[0].name = 'QUIET 1 RE.mp4';
+    await plan(re, atQ); await plan(tryOut, atQ + 120 * MIN, { items: [{ fileId: tryOut.files[0].id, trial: true }] });
+    await plan(solo[1], atQ + 240 * MIN, { items: [{ fileId: solo[1].files[0].id, caption: 'Again' }], repost: true });
+    await run(atQ - 30 * MIN, atQ + 240 * MIN + 15 * MIN);
+    assert.equal(await statuses(tryOut), 'i:posted');
+    assert.deepEqual(p.got.filter(n => n.title.includes('QUIET')).map(n => n.title), []);
+    assert.equal(solos().length, 2, 'a repost is not told');
+
+    // Half of a video now and half hours later: told once, when the last half is out
+    const half = video('HALVES', 4), atH = atS + 540 * MIN, some = (...n: number[]) => ({ items: n.map(i => ({ fileId: half.files[i].id })) });
+    await plan(half, atH, some(0, 1)); await plan(half, atH + 240 * MIN, some(2, 3));
+    const halves = () => p.got.filter(n => n.title.includes('HALVES')).length;
+    await run(atH - 30 * MIN, atH + 40 * MIN);
+    assert.equal(halves(), 0);
+    await run(atH + 240 * MIN - 30 * MIN, atH + 240 * MIN + 40 * MIN);
+    assert.equal(halves(), 1);
 
     // A video queued in parts that go out together: one message, for all of them
     const parts = video('PARTS', 4), atP = atS + DAY, only = (...n: number[]) => ({ items: n.map(i => ({ fileId: parts.files[i].id })), gapMinutes: 2 });
@@ -672,17 +690,12 @@ describe('posting engine', () => {
     await run(at2 + DAY - 30 * MIN, at2 + DAY);
     assert.equal(fails().length, before + 1);
 
-    // A push server that is down gets it later; every post can be told too; a removed app is forgotten
+    // A push server that is down gets it later; a removed app is forgotten
     const late = video('PHONELATE', 1), at3 = slot();
     p.answer = 503;
     await plan(late, at3); await run(at3 - 30 * MIN, at3 + MIN);
     p.answer = 201; await run(at3 + 2 * MIN, at3 + 6 * MIN);
     assert.deepEqual(p.got.filter(n => n.title.includes('PHONELATE')).map(n => n.kind), ['report']);
-    await w.call('push-live', { on: true });
-    const each = video('PHONEEACH', 1), at4 = slot();
-    await plan(each, at4); await run(at4 - 30 * MIN, at4 + 6 * MIN);
-    assert.deepEqual(p.got.filter(n => n.title.includes('PHONEEACH')).map(n => n.kind).sort(), ['live', 'report']);
-    await w.call('push-live', { on: false });
     f.tokenDead = true;
     const dead = video('PHONEDEAD', 1), at5 = slot();
     await plan(dead, at5); await run(at5 - 30 * MIN, at5 - 20 * MIN);

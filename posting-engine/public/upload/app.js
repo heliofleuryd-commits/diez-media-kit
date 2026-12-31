@@ -1341,7 +1341,7 @@ function renderStats() {
   ].filter(Boolean));
 }
 
-// ---- Updates: the same notices the phone gets ----
+// ---- Updates: everything that went live or wrong; the phone gets less ----
 const lastSeen = () => Number(localStorage.getItem('seen') ?? 0);
 function seenNews() {
   if (!state) return;
@@ -1359,7 +1359,7 @@ function renderNews() {
 }
 
 // ---- Notifications on this phone ----
-let worker = null, sub = null, pushInfo = null; // pushInfo: { key, live, devices }
+let worker = null, sub = null, pushInfo = null; // pushInfo: { key, devices }
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const bytes = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 const keyOf = s => btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey ?? []))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -1403,15 +1403,13 @@ function setupCard() {
   if (isIphone && !inApp) return h('div', { class: 'card setup' }, h('h2', {}, 'Put this on your home screen'), h('ol', {},
     h('li', {}, 'Tap ', icon('share'), ' Share in Safari'), h('li', {}, 'Choose "Add to Home Screen", then Add'), h('li', {}, 'Open Diez Studio from your home screen and log in once')));
   if (!canPush || !(inApp || phone.matches)) return false;
-  return h('div', { class: 'card setup' }, h('h2', {}, 'Turn on notifications'), h('p', { class: 'dim' }, 'One message when a batch is out, and one when something goes wrong.'), h('button', { class: 'btn primary big', onclick: turnOn }, 'Turn on'));
+  return h('div', { class: 'card setup' }, h('h2', {}, 'Turn on notifications'), h('p', { class: 'dim' }, 'One message when a new video is out, and one when something goes wrong.'), h('button', { class: 'btn primary big', onclick: turnOn }, 'Turn on'));
 }
 function renderPhone() {
   if (!pushInfo) return $('phone').replaceChildren();
   const on = pushOn();
   $('phone').replaceChildren(...[!on && setupCard(), h('details', { class: 'card tech' }, h('summary', {}, `Notifications ${on ? 'are on' : pushInfo.devices.length ? `are on for ${pushInfo.devices.map(d => d.name).join(', ')}` : 'are off'}`),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: pushInfo.live, onchange: async e => {
-      try { await api('push-live', { on: e.target.checked }); pushInfo.live = e.target.checked; toast(pushInfo.live ? 'You hear about every live post.' : 'One message per batch, and problems.'); } catch (err) { e.target.checked = pushInfo.live; toast(err.message); }
-    } }), h('span', {}, 'Also tell me about every single post. Off: one message per batch, and problems.')),
+    h('p', { class: 'dim' }, 'One message when every version of a new video is out, and when something goes wrong. The rest is in Updates.'),
     h('div', { class: 'acts' }, on && h('button', { class: 'btn small', onclick: () => api('push-test', { endpoint: sub.endpoint }).then(() => toast('A test is on its way.'), err => toast(err.message)) }, 'Send a test'),
       on ? h('button', { class: 'btn small', onclick: turnOff }, 'Turn off here') : canPush && (!isIphone || inApp) && h('button', { class: 'btn small', onclick: turnOn }, 'Turn on here'),
       h('button', { class: 'btn small', onclick: () => ask({ text: 'Log out here? Notifications on this device stop too.', ok: 'Log out', onOk: async () => { if (on) await turnOff(); await api('logout', {}); await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {}); location.reload(); } }) }, 'Log out')))].filter(Boolean));

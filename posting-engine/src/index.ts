@@ -5,7 +5,7 @@ import { MetaError, metaPages, verifyAccounts } from './meta.ts';
 import { publishLane, youtubeLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
 import { finishYoutube, isYoutubeState, youtubeConnectUrl } from './platforms/youtube.ts';
-import { addDevice, notifyLane, pushState, removeDevice, setLive, testPush } from './notify.ts';
+import { addDevice, notifyLane, pushState, removeDevice, testPush } from './notify.ts';
 import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } from './ideas.ts';
 import { readStats } from './winner.ts';
 import { facebookPosts, statsLane } from './stats.ts';
@@ -75,7 +75,6 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST push-on': { const d = await req.json<Record<string, string>>(); await addDevice(home(run), d, d.name); return json({ ok: true }); }
     case 'POST push-off': await removeDevice(home(run), (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
     case 'POST push-test': await testPush(home(run), (await req.json<{ endpoint: string }>()).endpoint); return json({ ok: true });
-    case 'POST push-live': await setLive(home(run), (await req.json<{ on: boolean }>()).on === true); return json({ ok: true });
     case 'GET ideas': return json(await listIdeas(run));
     case 'GET idea-cover': return await ideaCover(run, url.searchParams.get('id') ?? '') ?? json({ error: 'No cover' }, 404);
     case 'POST idea': return json(await addIdea(run, (await req.json<{ text: string }>()).text));
