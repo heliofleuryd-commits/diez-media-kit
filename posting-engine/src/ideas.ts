@@ -76,9 +76,9 @@ export async function saveShared(req: Request, run: Run, key: string): Promise<R
   if (req.method !== 'POST') try { text = decodeURIComponent(text); } catch { /* It had a loose % in it: use it as it is */ }
   try {
     const r = await addIdea(run, text, true), what = r.title ?? (r.source === 'Note' ? 'Your note' : `${r.source} video`);
-    await tellPhones(run, { kind: 'idea', title: r.again ? 'Already in your ideas' : 'Saved to ideas ✅', body: what, url: '/upload#ideas', tag: `idea-${r.id}` });
     return say(r.again ? `Already saved: ${what}` : `Saved: ${what}`);
   } catch (e) {
+    await tellPhones(run, { kind: 'bad', title: 'Your idea was not saved', body: e instanceof UserError ? e.message : 'Something went wrong. Share it again.', url: '/upload#ideas', tag: 'idea' }).catch(() => {}); // The share sheet shows nothing itself
     if (e instanceof UserError) return say(e.message, 400);
     throw e;
   }
