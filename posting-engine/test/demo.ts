@@ -49,12 +49,17 @@ const w = await startWorker(f, {}, 8787);
 await w.call('login', { password: PASSWORD });
 const MIN = 60_000, first = Math.ceil(Date.now() / MIN + 16) * MIN;
 f.behave['Caption number 3 for this version in GTA 6! 🤯\n\n#gta6'] = { processingError: true };
-const send = async (name: string, at: number, gap: number, caption?: string) => {
-  const r = await w.call('schedule', { folderId: loose, startAt: toSpain(at), gapMinutes: gap, caption, items: f.files.filter(x => x.name.startsWith(`${name} `) && x.name.endsWith('.mp4')).map(x => ({ fileId: x.id })) });
+const send = async (name: string, at: number, gap: number, caption?: string, trial = false) => {
+  const r = await w.call('schedule', { folderId: loose, startAt: toSpain(at), gapMinutes: gap, caption, items: f.files.filter(x => x.name.startsWith(`${name} `) && x.name.endsWith('.mp4')).map(x => ({ fileId: x.id, trial })) });
   if (r.status !== 200) console.error(r.data);
 };
 await send('FOCUS MODE', first, 1);
 await send('BP ROLLS', first + 240 * MIN, 1, 'BULLETPROOF Rolls Royce in GTA 6!');
+// Trial cuts and remakes of older videos: neither is a new video
+for (const [name, file, trial] of [['GARAGE MOD', 'GARAGE MOD 2', true], ['BUGATTI MOD', 'BUGATTI MOD 3', true], ['AMG', 'AMG 3 RE', false], ['URUS', 'URUS 4 RE', false]] as const) {
+  f.add(loose, `${file}.mp4`, mp4({ seconds: 70, seed: name.length * 11 })); f.add(loose, `${file}.jpg`, jpg, 'image/jpeg');
+  await send(name, first + (trial ? 3 : 5) * MIN, 1, `${name} in GTA 6!`, trial);
+}
 const ball = { cookie: 'admin_token=good.admin.token; diez_space=football' };
 for (const [i, name] of ['KANE', 'MESSI 20'].entries()) {
   const x = f.files.find(y => y.name === `${name}.mp4`)!;

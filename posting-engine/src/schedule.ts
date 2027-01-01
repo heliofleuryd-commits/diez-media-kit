@@ -527,6 +527,7 @@ export async function stats(run: Run, days: number) {
   const dry = isDry(run.env) ? 1 : 0, since = run.now - Math.min(Math.max(Math.round(days) || 30, 1), 90) * DAY;
   const [posts, failed, views] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.published_at, p.permalink, p.views, p.likes,
+        p.platform = 'instagram' AND p.unique_key LIKE '%ig:%:%' AS again,
         CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb
       FROM posts p JOIN assets t ON t.id = p.thumb_asset_id
       WHERE p.status = 'posted' AND p.published_at > ?2 AND p.dry_run = ?1 ORDER BY p.published_at LIMIT 4000`, dry, since),
@@ -536,16 +537,17 @@ export async function stats(run: Run, days: number) {
   return { now: run.now, since, posts, failed, igViews: Boolean(views) };
 }
 
-/** Ten original videos (no remakes) that went out before the three days Home already shows, with all their posts. `skip` pages further back. */
+/** Ten new videos (no remakes, no trial reels) that went out before the three days Home already shows, with all their posts. `skip` pages further back. */
 export async function earlier(run: Run, before = run.now - 3 * DAY, skip = 0) {
-  const rows = await run.all<{ file_name: string; published_at: number }>(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
-      b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
+  const rows = await run.all<{ file_name: string; published_at: number; trial: number; again: number }>(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
+      p.platform = 'instagram' AND p.unique_key LIKE '%ig:%:%' AS again, b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
     FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
     WHERE p.dry_run = ?1 AND p.status = 'posted' AND p.published_at <= ?2 AND p.published_at > ?3
     ORDER BY p.published_at DESC LIMIT 1500`, isDry(run.env) ? 1 : 0, before, before - 120 * DAY);
-  const name = (file: string) => { const m = file.replace(/\.[^.]+$/, '').match(/^(.*\S)\s+(\d+)(?:\s+(\D+))?$/); return m ? { name: m[1] + (m[3] ? ` ${m[3].trim()}` : ''), repost: /^re$/i.test(m[3]?.trim() ?? '') } : { name: file, repost: false }; };
-  const names = [...new Set(rows.map(r => name(r.file_name)).filter(n => !n.repost).map(n => n.name))], keep = new Set(names.slice(skip, skip + 10));
-  return { posts: rows.filter(r => { const n = name(r.file_name); return !n.repost && keep.has(n.name); }), videos: keep.size, more: names.length > skip + 10 };
+  const name = (file: string) => { const m = stem(file).match(/^(.*\S)\s+(\d+)(?:\s+(\D+))?$/); return m ? m[1] + (m[3] ? ` ${m[3].trim()}` : '') : stem(file); };
+  const fresh = rows.filter(r => !r.trial && !r.again && !/\s(re|remake)$/i.test(stem(r.file_name))); // The same rule as kindOf in public/upload/slots.js
+  const names = [...new Set(fresh.map(r => name(r.file_name)))], keep = new Set(names.slice(skip, skip + 10));
+  return { posts: fresh.filter(r => keep.has(name(r.file_name))), videos: keep.size, more: names.length > skip + 10 };
 }
 
 export async function state(run: Run) {
