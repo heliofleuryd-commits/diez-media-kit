@@ -340,7 +340,12 @@ export async function retime(run: Run, id: string, at: string) {
   const p = await run.first<PostRow & { dry_run: number; video_asset_id: string; thumb_asset_id: string }>('SELECT * FROM posts WHERE id = ?', id);
   if (!p) throw new UserError('Post not found.');
   if (Boolean(p.dry_run) !== isDry(run.env)) throw new UserError('This post is from the other mode (dry run or live).');
-  if (p.status === 'waiting') throw new UserError('This gets the best version, 1 hour after the last Instagram post.');
+  // Facebook's best version: not before this time. It is still picked then, with the newest numbers, and never earlier than an hour after Instagram
+  if (p.status === 'waiting') {
+    if (due < run.now) throw new UserError('Pick a time that is still to come.');
+    if (!await run.exec("UPDATE posts SET due_at = ? WHERE id = ? AND status = 'waiting'", due, id)) throw new UserError('It changed a moment ago. Reload and try again.');
+    return;
+  }
   const again = p.status === 'failed' || p.status === 'blocked';
   if (!again && !['scheduled', 'preparing', 'ready'].includes(p.status)) throw new UserError('This post can\'t be moved any more.');
   if (due < run.now + (p.status === 'ready' ? 2 * MIN : LEAD)) throw new UserError(`Pick a time at least ${p.status === 'ready' ? 2 : 15} minutes from now.`);

@@ -32,11 +32,12 @@ export async function readStats(run: Run): Promise<{ views: boolean }> {
 }
 
 const OPEN = "('scheduled', 'preparing', 'ready', 'publishing')";
+// A waiting post with a time of its own is held until then (see retime in schedule.ts).
 // The + makes it look inside the batch, not go through every Instagram post. It runs every minute.
 const DUE = `
-  SELECT f.batch_id, b.video_name, b.created_at AS made, MAX(i.published_at) AS last, MAX(f.platform = 'facebook') AS fb, MAX(f.platform = 'youtube') AS yt
+  SELECT f.batch_id, b.video_name, b.created_at AS made, MAX(i.published_at) AS last, COALESCE(MAX(f.due_at), 0) AS held, MAX(f.platform = 'facebook') AS fb, MAX(f.platform = 'youtube') AS yt
   FROM posts f JOIN batches b ON b.id = f.batch_id JOIN posts i ON i.batch_id = f.batch_id AND i.platform = 'instagram' AND i.status = 'posted'
-  WHERE f.platform <> 'instagram' AND f.status = 'waiting' AND f.dry_run = ?1
+  WHERE f.platform <> 'instagram' AND f.status = 'waiting' AND f.dry_run = ?1 AND (f.due_at IS NULL OR f.due_at <= ?3)
     AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.batch_id = f.batch_id AND +o.platform = 'instagram' AND o.status IN ${OPEN})
   GROUP BY f.batch_id HAVING last <= ?2 ORDER BY last LIMIT 1`;
 // Only versions the platform takes, with a cover of their own. Whatever Facebook takes, YouTube takes too (see rules.ts).
@@ -54,12 +55,12 @@ interface Best { file_name: string; version: number | null; video_md5: string; v
 
 export async function pickWinner(run: Run) {
   const dry = isDry(run.env), { now } = run;
-  const f = await run.first<{ batch_id: string; video_name: string; made: number; last: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - winnerDelay(run.env));
+  const f = await run.first<{ batch_id: string; video_name: string; made: number; last: number; held: number; fb: number; yt: number }>(DUE, dry ? 1 : 0, now - winnerDelay(run.env), now);
   if (!f || await getSetting(run, 'paused')) return;
   if (!dry) {
     try { await readStats(run); }
     catch (e) { // Try again every minute, and after 2 hours go with the numbers there are
-      if (now < f.last + winnerDelay(run.env) + 2 * HOUR) return void console.error('views:', (e as Error).message);
+      if (now < Math.max(f.last + winnerDelay(run.env), f.held) + 2 * HOUR) return void console.error('views:', (e as Error).message);
     }
   }
   const p = await run.first<Best>(best(f.fb ? 'facebook' : 'youtube'), f.batch_id);
