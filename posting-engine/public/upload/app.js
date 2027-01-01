@@ -1,4 +1,4 @@
-import { slotRows } from '/upload/slots.js';
+import { kindOf, slotRows } from '/upload/slots.js';
 const $ = id => document.getElementById(id);
 
 /** h('p', { class: 'x', onclick }, ...children). Text is always inserted as text, never as HTML. */
@@ -861,11 +861,10 @@ function headline(g) {
 }
 const face = g => { const t = order(g).find(p => p.thumb)?.thumb ?? g.find(p => p.thumb)?.thumb; return t ? picture(thumbUrl(t)) : h('span', { class: 'pic' }, icon('film')); };
 const homeShow = { platform: 'instagram', kind: 'new', day: '', month: '' }; // Opens on new Instagram posts. '' is everything, for the day it is today, and for the month the one of that day
-const KINDS = { new: 'New', repost: 'Reposts' }, unfolded = new Set();
+const KINDS = { new: 'New', repost: 'Reposts', trial: 'Trials' }, KIND_ONE = { repost: 'repost', trial: 'trial reel' }, unfolded = new Set();
 const dayOf = p => { const t = p.published_at ?? p.due_at; return t ? toInput(t).slice(0, 10) : ''; };
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dayName = (day, today) => day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : day === addDays(today, -1) ? 'Yesterday' : dayOnly.format(Date.parse(`${day}T12:00Z`));
-const kindOf = p => nameOf(p).repost ? 'repost' : 'new';
 const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' });
 const addMonths = (month, n) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
 let homeFresh = false, shownTotal = null; // homeFresh: the list comes in one by one after you chose something, not on every refresh
@@ -957,7 +956,7 @@ function calendar(posts, { day, today, first }) {
   return wall;
 }
 
-/** The day you tapped opens into a card: its new videos one by one, the reposts as one line. */
+/** The day you tapped opens into a card: its new videos one by one, the reposts and the trial reels as one line each. */
 function closePop(now) {
   if (!pop) return;
   const el = pop; pop = null;
@@ -967,15 +966,15 @@ function openPop(d) {
   closePop(true);
   const cell = $('home').querySelector(`[data-day="${d}"]`), g = homeDays.get(d) ?? [];
   if (!cell || !g.length) return;
-  const fresh = cards(g.filter(p => kindOf(p) === 'new'), byName()), again = g.filter(p => kindOf(p) === 'repost');
+  const fresh = cards(g.filter(p => kindOf(p) === 'new'), byName());
   const at = l => Math.min(...l.map(p => p.published_at ?? p.due_at)), where = l => Object.keys(PLATFORM).filter(n => l.some(p => p.platform === n)).map(n => PLATFORM[n]).join(', ');
   const rows = [
     ...fresh.slice(0, 3).map(({ key, all, g: l }) => h('a', { class: 'pop-row', href: `#video=${key}` }, face(l.some(p => p.thumb) ? l : all),
       h('div', {}, h('h3', {}, nameOf(l[0]).name), h('p', {}, `${plural(l.length, 'post')} · ${where(l)}`)), h('time', { class: 'num' }, timeOnly.format(at(l))))),
     fresh.length > 3 && h('button', { type: 'button', class: 'pop-row', onclick: () => { closePop(); $('day-list').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } },
       h('span', { class: 'pic' }, icon('film')), h('div', {}, h('h3', {}, `${fresh.length - 3} more new ${fresh.length - 3 === 1 ? 'video' : 'videos'}`), h('p', {}, 'See the whole day')), icon('next')),
-    again.length > 0 && h('button', { type: 'button', class: 'pop-row', onclick: () => { closePop(); homeShow.kind = 'repost'; homeFresh = true; renderHome(); $('day-list').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } },
-      stackOf(again) || h('span', { class: 'pic' }, icon('film')), h('div', {}, h('h3', {}, plural(again.length, 'repost')), h('p', {}, `from ${plural(new Set(again.map(p => nameOf(p).name)).size, 'video')} · ${where(again)}`)), h('time', { class: 'num' }, timeOnly.format(at(again)))),
+    ...Object.keys(KIND_ONE).map(k => [k, g.filter(p => kindOf(p) === k)]).map(([k, again]) => again.length > 0 && h('button', { type: 'button', class: 'pop-row', onclick: () => { closePop(); homeShow.kind = k; homeFresh = true; renderHome(); $('day-list').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } },
+      stackOf(again) || h('span', { class: 'pic' }, icon('film')), h('div', {}, h('h3', {}, plural(again.length, KIND_ONE[k])), h('p', {}, `from ${plural(new Set(again.map(p => nameOf(p).name)).size, 'video')} · ${where(again)}`)), h('time', { class: 'num' }, timeOnly.format(at(again))))),
   ].filter(Boolean).map((el, i) => { const li = h('li', {}, el); li.style.setProperty('--i', i); return li; });
   const today = toInput(Date.now()).slice(0, 10);
   const card = h('div', { class: 'pop-card', role: 'dialog', 'aria-label': `${dayName(d, today)}, ${plural(g.length, 'post')}`, tabindex: '-1' },
@@ -1016,11 +1015,11 @@ function cards(posts, videos) {
   const due = g => Math.min(...g.filter(p => ON_WAY.includes(p.status)).map(p => p.due_at)), last = g => Math.max(...g.map(p => p.published_at ?? p.due_at));
   return [...m].map(([key, g]) => ({ key, g, all: videos.get(key) })).sort((a, b) => due(a.g) === due(b.g) ? last(b.g) - last(a.g) : due(a.g) - due(b.g));
 }
-/** Reposts sit in one card that opens, so they never bury the new videos. */
-function fold(id, posts, list) {
+/** Reposts sit in one card that opens, and trial reels in another, so they never bury the new videos. */
+function fold(id, posts, list, kind) {
   const next = posts.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0], live = posts.filter(p => p.status === 'posted').length;
-  return h('details', { class: 'fold', open: unfolded.has(id) || homeShow.kind === 'repost', ontoggle: e => { if (homeShow.kind !== 'repost') unfolded[e.target.open ? 'add' : 'delete'](id); } },
-    h('summary', { class: 'card' }, h('div', {}, h('h3', { class: 'num' }, plural(posts.length, 'repost')),
+  return h('details', { class: 'fold', open: unfolded.has(id) || homeShow.kind === kind, ontoggle: e => { if (homeShow.kind !== kind) unfolded[e.target.open ? 'add' : 'delete'](id); } },
+    h('summary', { class: 'card' }, h('div', {}, h('h3', { class: 'num' }, plural(posts.length, KIND_ONE[kind])),
       h('p', { class: 'dim num' }, [`from ${plural(list.length, 'video')}`, live > 0 && `${live} live`, next && `next ${timeOnly.format(next.due_at)}`].filter(Boolean).join(', '))), icon('down')),
     h('div', {}, list.map(dayCard)));
 }
@@ -1055,9 +1054,9 @@ function renderHome() {
     $('home').querySelector(`[data-filter=${key}] [aria-pressed=true]`)?.focus({ preventScroll: true });
   } }, label);
   const count = k => h('small', { class: 'num' }, String(onDay.filter(p => !k || kindOf(p) === k).length));
-  const split = (id, posts) => ['new', 'repost'].filter(k => !kind || k === kind).flatMap(k => {
+  const split = (id, posts) => Object.keys(KINDS).filter(k => !kind || k === kind).flatMap(k => {
     const some = posts.filter(p => kindOf(p) === k), list = cards(some, videos);
-    return !some.length ? [] : k === 'repost' ? [fold(id, some, list)] : list.map(dayCard);
+    return !some.length ? [] : k !== 'new' ? [fold(`${id} ${k}`, some, list, k)] : list.map(dayCard);
   });
   const later = new Map(), first = addDays(today, -3);
   for (const p of shown) { const d = dayOf(p); if (d > day && ON_WAY.includes(p.status)) later.set(d, [...(later.get(d) ?? []), p]); }
@@ -1069,7 +1068,8 @@ function renderHome() {
     catch (err) { e.target.disabled = false; e.target.textContent = `${err.message} Tap to try again.`; }
   };
 
-  const ofDay = onDay.filter(p => !kind || kindOf(p) === kind), freshOnDay = ofDay.filter(p => kindOf(p) === 'new').length, againOnDay = ofDay.length - freshOnDay;
+  const ofDay = onDay.filter(p => !kind || kindOf(p) === kind);
+  const mix = posts => Object.keys(KINDS).map(k => [k, posts.filter(p => kindOf(p) === k).length]).filter(([, n]) => n > 0).map(([k, n]) => k === 'new' ? `${n} new` : plural(n, KIND_ONE[k])).join(', '); // "15 new, 3 reposts, 1 trial reel"
   const called = dayName(day, today), where = ['Today', 'Tomorrow', 'Yesterday'].includes(called) ? called.toLowerCase() : `on ${called}`;
 
   const status = state.paused ? h('div', { class: 'hero bad' }, h('p', {}, 'Posting has stopped'), h('h2', {}, 'Nothing goes out until this is fixed'), h('small', {}, state.paused))
@@ -1087,22 +1087,23 @@ function renderHome() {
     calendar(shown, { day, today, first }),
     h('div', { class: 'filters' },
       h('div', { class: 'seg', 'data-filter': 'platform', role: 'group', 'aria-label': 'Platform' }, pick('platform', '', 'All'), Object.keys(PLATFORM).map(p => pick('platform', p, PLATFORM[p]))),
-      h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New or repost' }, pick('kind', '', 'All posts ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k)))))),
+      h('div', { class: 'idea-filter', 'data-filter': 'kind', role: 'group', 'aria-label': 'New, repost or trial' }, pick('kind', '', 'All ', count('')), Object.keys(KINDS).map(k => pick('kind', k, `${KINDS[k]} `, count(k)))))),
     h('div', { class: 'right' },
-    h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub dayline' }, dayName(day, today), h('span', { class: 'dim num' }, [plural(ofDay.length, 'post'), ofDay.length > 0 && !kind && [freshOnDay > 0 && `${freshOnDay} new`, againOnDay > 0 && plural(againOnDay, 'repost')].filter(Boolean).join(', ')].filter(Boolean).join(' · '))), list.length ? list : h('div', { class: 'card empty' }, day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
+    h('section', { 'aria-label': dayName(day, today), class: homeFresh ? 'fresh' : '', id: 'day-list' }, h('h2', { class: 'sub dayline' }, h('span', { class: 'day' }, dayName(day, today)), h('span', { class: 'dim num' }, [plural(ofDay.length, 'post'), ofDay.length > 0 && !kind && mix(ofDay)].filter(Boolean).join(' · '))), list.length ? list : h('div', { class: 'card empty' }, kind ? `No ${{ new: 'new videos', repost: 'reposts', trial: 'trial reels' }[kind]} this day.` : day < today ? 'Nothing went out this day.' : 'Nothing planned for this day.')),
     later.size > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Coming up'), h('ul', { class: 'card days' }, [...later].sort(([a], [b]) => a < b ? -1 : 1).slice(0, 3).map(([d, posts]) => {
-      const re = posts.filter(p => kindOf(p) === 'repost').length, fresh = posts.length - re;
-      return h('li', {}, h('button', { type: 'button', onclick: () => goDay(d) }, h('b', {}, dayName(d, today)), h('span', { class: 'dim num' }, [fresh > 0 && `${fresh} new`, re > 0 && plural(re, 'repost')].filter(Boolean).join(', ')), icon('next')));
+      return h('li', {}, h('button', { type: 'button', onclick: () => goDay(d) }, h('b', {}, dayName(d, today)), h('span', { class: 'dim num' }, mix(posts)), icon('next')));
     }))),
     waits > 0 && next && (!platform || platform === 'facebook') && h('p', { class: 'dim' }, `${plural(waits, 'video')} will also go on Facebook, once the best version is known.`),
     before.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Last 3 days'), split('before', before)),
     old.length > 0 && h('section', {}, h('h2', { class: 'sub' }, 'Before that'), old.map(c => h('div', { class: 'older' }, h('p', { class: 'dim num' }, dayName(dayOf(c.g.reduce((a, b) => (b.published_at ?? 0) > (a.published_at ?? 0) ? b : a)), today)), dayCard(c)))),
-    isToday && homeShow.kind !== 'repost' && (earlierMore ? h('button', { class: 'btn big primary', onclick: loadEarlier }, earlier ? 'Show 10 more videos' : 'Show 10 earlier videos') : h('p', { class: 'dim' }, old.length ? 'That is every video Diez Studio has posted.' : 'No earlier videos to show.')),
+    isToday && (!kind || kind === 'new') && (earlierMore ? h('button', { class: 'btn big primary', onclick: loadEarlier }, earlier ? 'Show 10 more videos' : 'Show 10 earlier videos') : h('p', { class: 'dim' }, old.length ? 'That is every video Diez Studio has posted.' : 'No earlier videos to show.')),
     state.posts.some(p => OPEN.includes(p.status)) ? h('button', { class: 'btn big', onclick: () => showTab('queue') }, 'See the whole queue') : h('button', { class: 'btn big primary', onclick: () => showTab('reels') }, 'Schedule reels'))),
     slotCard(today),
   ].flat().filter(Boolean));
   if (homeFresh) $('day-list').querySelectorAll(':scope > *').forEach((el, i) => el.style.setProperty('--i', i));
   homeFresh = false;
+  const kindRow = $('home').querySelector('[data-filter=kind]'), on = kindRow.querySelector('[aria-pressed=true]'); // A small phone cuts the row off: keep the chosen one in sight
+  kindRow.scrollLeft = on.offsetLeft + on.offsetWidth - kindRow.offsetLeft - kindRow.clientWidth;
   // The big number counts to its new value
   const b = $('home').querySelector('.total b'), to = ofDay.length, was = shownTotal;
   shownTotal = to;

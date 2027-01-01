@@ -410,7 +410,7 @@ body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .weekline .today small { color: var(--text); font-weight: 800; }
 .weekline [aria-pressed=true] { background: var(--text); color: #fff; } .weekline [aria-pressed=true] small { color: rgb(255 255 255 / .7); } .weekline [aria-pressed=true] .stack .pic { box-shadow: 0 0 0 2px var(--text); } .weekline [aria-pressed=true] .stack.more::after { box-shadow: 0 0 0 2px var(--text); }
 .grab { height: 34px; touch-action: none; cursor: grab; }
-.dayline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .dayline span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.dayline { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .dayline span { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; } .dayline .day { flex: none; white-space: nowrap; font: inherit; letter-spacing: inherit; }
 #day-list { scroll-margin-top: 84px; }
 /* Bank: one row a video */
 .book-row { padding-bottom: 12px; } .book-row .vid { background: none; } .book-row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 0 78px; } .book-row .acts .dim { font-size: 13px; }

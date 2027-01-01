@@ -8,7 +8,7 @@ import { readStatus } from '../src/platforms/facebook.ts';
 import { toMetaError } from '../src/meta.ts';
 import { mp4 } from './fakes.ts';
 // @ts-ignore: plain JavaScript, as the page loads it
-import { slotGrid, slotRows } from '../public/upload/slots.js';
+import { kindOf, slotGrid, slotRows } from '../public/upload/slots.js';
 
 const iso = (s: string) => new Date(parseSpain(s)).toISOString();
 
@@ -129,6 +129,13 @@ test('slot grid: rows from the database count as trial, repost or new, on their 
   assert.deepEqual([g[0].new, g[0].free, g[0].held], [1, 46, 3]); // The 4 just after midnight share their 24 hours with today
   assert.deepEqual([g[1].trial, g[1].repost, g[1].new, g[1].free], [1, 2, 1, 46]);
   assert.deepEqual(g[1].posts.map((p: any) => p.kind), ['new', 'repost', 'repost', 'trial']); assert.equal(g[0].posts[0].live, true);
+});
+
+test('only a new video counts as new: not a trial reel, a remake or a post queued again', () => {
+  const kind = (file_name: string, x: object = {}) => kindOf({ file_name, trial: 0, again: 0, ...x });
+  assert.deepEqual(['HITMAN EASTER EGG 1.mp4', 'COMET OFF ROAD 15.mp4', 'KANE.mp4', 'FIRE.mp4', 'CARE 5.mp4'].map(n => kind(n)), Array(5).fill('new'));
+  assert.deepEqual([kind('GIORGIOS GARAGE MOD 2.mp4', { trial: 1 }), kind('AMG 3 RE.mp4', { trial: 1 })], ['trial', 'trial']);
+  assert.deepEqual([kind('AMG 3 RE.mp4'), kind('BAGGIO RE.mp4'), kind('MARCINIAK REMAKE.mp4'), kind('THRAX 15.mp4', { again: 1 })], Array(4).fill('repost'));
 });
 
 test('remakes are known by name, titles match whatever their capitals and emoji', () => {
