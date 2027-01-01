@@ -722,10 +722,10 @@ const OPEN = ['waiting', 'scheduled', 'preparing', 'ready'];
 const PLATFORM = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' };
 function postRow(p) {
   const [label, tone] = STATUS[p.status];
-  const detail = p.status === 'waiting' ? '1 hour after the last Instagram post'
+  const detail = p.status === 'waiting' ? p.due_at ? 'not before this time' : '1 hour after the last Instagram post'
     : p.status === 'preparing' ? 'being processed' : p.status === 'ready' ? 'ready to go' : '';
   const at = p.published_at ?? p.due_at;
-  const canMove = ['scheduled', 'preparing', 'ready', 'failed', 'blocked'].includes(p.status);
+  const canMove = ['waiting', 'scheduled', 'preparing', 'ready', 'failed', 'blocked'].includes(p.status);
   return h('li', { class: 'post' },
     h('time', { class: 'num' }, at ? when(at) : ''),
     h('div', {},
@@ -855,7 +855,7 @@ function headline(g) {
   const next = g.filter(p => ON_WAY.includes(p.status)).sort((a, b) => a.due_at - b.due_at)[0];
   if (next) return next.due_at > Date.now() ? [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} at ${soon(next.due_at)}`] : [`${next.platform === 'instagram' ? ver(next) : PLATFORM[next.platform]} is going out now`];
   const last = Math.max(...g.map(p => p.published_at ?? 0));
-  if (g.some(p => p.status === 'waiting') && last) return [`The best one goes on at ${soon(last + 3_600_000)}`];
+  if (g.some(p => p.status === 'waiting') && last) return [`The best one goes on at ${soon(Math.max(last + 3_600_000, ...g.map(p => p.status === 'waiting' ? p.due_at ?? 0 : 0)))}`];
   if (g.some(p => p.status === 'waiting')) return ['Picks the best one after Instagram'];
   return [last ? `Done at ${soon(last)}` : g.every(p => ['cancelled', 'skipped'].includes(p.status)) ? 'Cancelled' : 'Nothing went out'];
 }

@@ -302,6 +302,21 @@ describe('posting engine', () => {
     assert.equal(livePosts(twice).length, 1);
   });
 
+  test('Facebook\'s best version can be held until a later time', async () => {
+    const v = video('HOLD', 2), at = slot();
+    await plan(v, at);
+    const fb = (await posts(v)).find((x: any) => x.platform === 'facebook'), until = at + 26 * 60 * MIN;
+    assert.equal((await w.call('retime', { id: fb.id, at: toSpain(until) })).status, 200);
+    await run(at - 30 * MIN, at + 100 * MIN);
+    assert.equal(fbPosts(v).length, 0);
+    assert.equal((await posts(v)).find((x: any) => x.platform === 'facebook').status, 'waiting');
+    await run(until - 5 * MIN, until - MIN);
+    assert.equal(fbPosts(v).length, 0);
+    await run(until, until + 15 * MIN);
+    assert.equal(fbPosts(v).length, 1);
+    assert.equal((await posts(v)).find((x: any) => x.platform === 'facebook').status, 'posted');
+  });
+
   test('a video Instagram can\'t process, or never finishes, fails and never publishes', async () => {
     const bad = video('BADPROC', 1), slow = video('SLOW', 1), stuck = video('STUCK', 1), at = slot();
     f.behave[bad.caption] = { processingError: true };
