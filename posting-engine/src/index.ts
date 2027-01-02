@@ -13,7 +13,8 @@ import { channelLane } from './channel.ts';
 import { socialCancel, socialLane, socialList, socialMove, socialSchedule, type SocialInput, xCheck } from './social.ts';
 import { SocialError, xConnectUrl, xFinishConnect } from './platforms/x.ts';
 import { respread } from './oneoff.ts';
-import { cancelBatch, cancelPost, earlier, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
+import { countReads, mustRest } from './reads.ts';
+import { cancelBatch, cancelPost, earlier, captionView, stats, queue, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
 const COOKIE = 'diez_upload';
 const SESSION_DAYS = 30, APP_DAYS = 365;
@@ -70,6 +71,8 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
   if (!await loggedIn(req, env)) return json({ error: 'Log in first.' }, 401);
 
   const route = `${req.method} ${path}`;
+  if (await mustRest(run, route, req.headers.get('X-Diez-From') === 'chat'))
+    return json({ error: 'Most of today\'s free database allowance is used, and the rest is kept for the posts that are due. This is back at 01:00 Spanish time.', resting: true }, 429);
   switch (route) {
     case 'POST logout': return json({ ok: true }, 200, { 'Set-Cookie': cookie(req, '', 0) });
     case 'POST remember': return env.UPLOAD_PASSWORD ? json({ ok: true }, 200, { 'Set-Cookie': await session(req, env, APP_DAYS) }) : json({ ok: false });
@@ -84,6 +87,10 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     case 'POST idea-delete': await deleteIdea(run, (await req.json<{ id: string }>()).id); return json({ ok: true });
     case 'GET version': return json({ build: env.VERSION?.id ?? '' }); // Asks nothing of the database, so the app can update itself while that rests
     case 'GET state': return json(await state(run));
+    case 'GET queue': { // The same for chat, which only asks for the posts it needs
+      const q = url.searchParams, list = (k: string) => q.get(k)?.split(',').filter(Boolean).slice(0, 100);
+      return json(await queue(run, { ids: list('ids'), batches: list('batches'), from: Number(q.get('from')) || undefined, to: Number(q.get('to')) || undefined }));
+    }
     case 'GET earlier': return json(await earlier(run, Number(url.searchParams.get('before')) || undefined, Math.max(0, Math.floor(Number(url.searchParams.get('skip')) || 0))));
     case 'GET stats': return json(await stats(run, Number(url.searchParams.get('days'))));
     // What the hourly stats run has saved so far: counts only, to check it works
@@ -177,7 +184,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       // The free database allows a number of reads a day, counted until midnight UTC
       if (/D1/.test((e as Error).message) && /limit|exceeded/i.test((e as Error).message)) return json({ error: 'The database has used up today\'s free allowance. Posting Studio is back at 01:00 Spanish time.', resting: true }, 503);
       return json({ error: 'Something broke on the server. Try again.' }, 500);
-    }
+    } finally { await countReads(run).catch(e => console.error('reads:', (e as Error).message)); }
   }
   if (path.startsWith('/upload/save/')) {
     try { return await saveShared(req, new Run(env, now), path.slice('/upload/save/'.length)); }
@@ -218,16 +225,16 @@ export default {
   async scheduled(event, main) {
     const now = event.scheduledTime, football = event.cron !== GAMING_CRON;
     if (event.cron === STATS_CRON) { // Its own run, so it never takes requests away from posting
-      const g = new Run(main, now, 26, 30); await facebookPosts(g); await statsLane(g);
+      const g = new Run(main, now, 26, 30); await facebookPosts(g); await statsLane(g); await countReads(g);
       if (main.DB_FOOTBALL) {
-        const ball = spaceEnv(main, 'football'), b = new Run(ball, now, 12, 14); await statsLane(b, { pages: 3, curves: 3 });
+        const ball = spaceEnv(main, 'football'), b = new Run(ball, now, 12, 14); await statsLane(b, { pages: 3, curves: 3 }); await countReads(b);
         // With what is left of the free plan's 50, a few to spare as a page takes more than one. Not enough left: next hour
         const ext = 44 - g.ext - b.ext, sql = 42 - g.sql - b.sql;
-        if (ext > 3 && sql > 3) await channelLane(new Run(ball, now, ext, sql));
+        if (ext > 3 && sql > 3) { const c = new Run(ball, now, ext, sql); await channelLane(c); await countReads(c); }
       }
       return;
     }
-    if (event.cron === SOCIAL_CRON) return socialLane(new Run(main, now, 42, 40)); // A step can take a few more than it may start with
+    if (event.cron === SOCIAL_CRON) { const s = new Run(main, now, 42, 40); try { await socialLane(s); } finally { await countReads(s); } return; } // A step can take a few more than it may start with
     if (football && !main.DB_FOOTBALL) return;
     const env = spaceEnv(main, football ? 'football' : 'gaming');
     if (!football) try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts
@@ -237,6 +244,7 @@ export default {
     // A YouTube upload can take minutes; the runs meanwhile tell what happened, and this one tells the rest
     results.push(...await Promise.allSettled([notifyLane(tell)]));
     const ext = publish.ext + files.ext + yt.ext + tell.ext;
+    await countReads(publish, files, yt, tell).catch(e => console.error('reads:', (e as Error).message));
     if (ext) console.log(`run: ${ext} requests, ${publish.sql + files.sql + yt.sql + tell.sql} queries`);
     for (const r of results) if (r.status === 'rejected') console.error('lane failed:', (r.reason as Error)?.message);
     if (new Date(now).getUTCHours() === 4 && new Date(now).getUTCMinutes() === 0) {

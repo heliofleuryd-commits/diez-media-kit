@@ -8,7 +8,8 @@ import { Run, type Env } from '../src/env.ts';
 import { publishLane, youtubeLane } from '../src/engine.ts';
 import { filesLane } from '../src/files.ts';
 import { notifyLane } from '../src/notify.ts';
-import { state } from '../src/schedule.ts';
+import { queue, state } from '../src/schedule.ts';
+import { countReads, mustRest, readsToday } from '../src/reads.ts';
 import { statsLane } from '../src/stats.ts';
 
 const DAY = 86_400_000, HOUR = 3_600_000, MIN = 60_000;
@@ -65,3 +66,42 @@ test('the jobs of every minute read few rows, however long the queue is', () => 
   for (const [name, times] of jobs) if (times === 1440) assert.ok(result[name] < 150, `${name} reads ${result[name]} rows every minute`);
 });
 test('the open app stays under 250,000 rows an hour', () => assert.ok(result['open app (per hour)'] * 20 < 250_000, `${result['open app (per hour)']} rows each time`));
+
+// ---- Chat and the page ----
+const run = () => new Run(env, now);
+const cost = async <T>(job: () => Promise<T>): Promise<[T, number]> => { seen = []; const out = await job(); return [out, seen.reduce((a, [, r]) => a + r, 0)]; };
+test('state shows the same posts as one look through everything', async () => {
+  const s = await state(run()) as { posts: { id: string }[] };
+  const all = (await db.prepare(`SELECT id FROM posts WHERE status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(published_at, due_at, created_at) > ?`).bind(now - 3 * DAY).all<{ id: string }>()).results;
+  assert.deepEqual(s.posts.map(p => p.id).sort(), all.map(p => p.id).sort());
+});
+test('chat reads only the posts it asks for', async () => {
+  const [one, a] = await cost(() => queue(run(), { ids: [posts.at(-1)![0] as string].map(i => i.padEnd(8, '0')) }));
+  const [some, b] = await cost(() => queue(run(), { batches: [posts.at(-1)![1] as string] }));
+  const [near, c] = await cost(() => queue(run(), { from: now + DAY, to: now + 3 * DAY }));
+  const [all, d] = await cost(() => queue(run(), {}));
+  console.log(`queue: one ${a}, batch ${b}, two days ${c}, all ${d}`);
+  assert.ok(one.posts.length === 0 && some.posts.length > 0 && near.posts.length > 50 && all.posts.length > near.posts.length);
+  assert.ok(a < 400 && b < 400 && c < 1200 && d < 3000);
+});
+test('looking videos up by checksum does not go through every post', async () => {
+  const sums = JSON.stringify(posts.slice(0, 30).map(p => p[6])), src = readFileSync('src/schedule.ts', 'utf8');
+  const ACTIVE = "(attempted_at IS NOT NULL OR status NOT IN ('failed', 'blocked', 'cancelled', 'skipped'))";
+  let n = 0;
+  for (const [, q] of src.matchAll(/`(SELECT[^`]*video_md5 IN \(SELECT value FROM json_each[^`]*)`/g)) {
+    const sql = q.replaceAll('${ACTIVE}', ACTIVE).replaceAll('${OPEN}', "('scheduled')").replace(/\$\{COLS\}/g, 'p.id');
+    const count = /\?3/.test(sql) ? 3 : (sql.match(/\?/g) ?? []).length;
+    const args = /\?3/.test(sql) ? [0, sums, sums] : Array.from({ length: count }, (_, i) => i === count - 1 ? sums : 0);
+    const { meta } = await db.prepare(sql).bind(...args).all();
+    assert.ok(meta.rows_read < 300, `${meta.rows_read} rows: ${sql}`); n++;
+  }
+  assert.ok(n >= 6, `${n} checked`);
+});
+test('today\'s count adds up, starts again at midnight, and stops chat before the page and never what posts', async () => {
+  const set = (v: number, at = now) => db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('reads', ?)").bind(`${new Date(at).toISOString().slice(0, 10)}:${v}`).run();
+  await set(100, now - DAY); const r = run(); r.read = 50; await countReads(r);
+  assert.equal(await readsToday(run()), 54); r.read = 10; await countReads(r); assert.equal(await readsToday(run()), 68);
+  await set(3_600_000);
+  assert.equal(await mustRest(run(), 'GET queue', true), true); assert.equal(await mustRest(run(), 'GET state', false), false); assert.equal(await mustRest(run(), 'POST cancel', true), false);
+  await set(4_300_000); assert.equal(await mustRest(run(), 'GET state', false), true);
+});

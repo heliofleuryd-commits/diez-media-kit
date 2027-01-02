@@ -20,7 +20,7 @@ async function adminToken() {
 }
 
 export async function studio<T = any>(channel: Channel, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Cookie: `admin_token=${await adminToken()}; diez_space=${channel}` };
+  const headers: Record<string, string> = { 'X-Diez-From': 'chat', Cookie: `admin_token=${await adminToken()}; diez_space=${channel}` };
   let payload: BodyInit | undefined;
   if (body !== undefined) {
     headers['X-Diez'] = '1';

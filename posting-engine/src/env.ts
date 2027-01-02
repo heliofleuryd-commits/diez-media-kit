@@ -129,6 +129,8 @@ export interface WorkRow extends PostRow {
 export class Run {
   ext = 0;
   sql = 0;
+  /** Database rows read: the free plan allows 5 million a day (see reads.ts). */
+  read = 0;
   readonly env: Env;
   readonly now: number;
   private readonly maxExt: number;
@@ -142,11 +144,11 @@ export class Run {
     return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   }
   stmt(sql: string, ...args: unknown[]) { return this.env.DB.prepare(sql).bind(...args); }
-  async all<T>(sql: string, ...args: unknown[]): Promise<T[]> { this.sql++; return (await this.stmt(sql, ...args).all<T>()).results; }
-  async first<T>(sql: string, ...args: unknown[]): Promise<T | null> { this.sql++; return this.stmt(sql, ...args).first<T>(); }
+  async all<T>(sql: string, ...args: unknown[]): Promise<T[]> { this.sql++; const r = await this.stmt(sql, ...args).all<T>(); this.read += r.meta?.rows_read ?? 0; return r.results; }
+  async first<T>(sql: string, ...args: unknown[]): Promise<T | null> { return (await this.all<T>(sql, ...args))[0] ?? null; }
   /** Returns how many rows changed. */
-  async exec(sql: string, ...args: unknown[]): Promise<number> { this.sql++; return (await this.stmt(sql, ...args).run()).meta.changes; }
-  async batch(stmts: D1PreparedStatement[]) { this.sql++; return this.env.DB.batch(stmts); }
+  async exec(sql: string, ...args: unknown[]): Promise<number> { this.sql++; const { meta } = await this.stmt(sql, ...args).run(); this.read += meta?.rows_read ?? 0; return meta.changes; }
+  async batch(stmts: D1PreparedStatement[]) { this.sql++; const all = await this.env.DB.batch(stmts); for (const r of all) this.read += r.meta?.rows_read ?? 0; return all; }
   event(level: 'info' | 'warn' | 'error', message: string, postId: string | null = null) {
     return this.stmt('INSERT INTO events (at, post_id, level, message) VALUES (?, ?, ?, ?)', this.now, postId, level, message.slice(0, 4000));
   }
