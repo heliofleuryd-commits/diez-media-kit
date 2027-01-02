@@ -154,13 +154,14 @@ test('X and Facebook sets: upload a picture, queue it, move and cancel', async (
   const made = (await call('schedule_social', { posts: [post('x', 'Twenty cars'), post('facebook', 'Twenty cars')] })).data.scheduled;
   assert.equal(made.length, 2);
   const list = (await call('list_social', { platform: 'x' })).data;
-  assert.equal(list.x, 'connected'); assert.match(list.posts[0], /12:00 \| x \| scheduled \| 1 file \| Twenty cars/);
+  assert.equal(list.x, 'not connected yet'); assert.match(list.posts[0], /12:00 \| x \| scheduled \| 1 file \| Twenty cars/);
   assert.match((await call('move_social', { moves: [{ id: made[0].id, at: at(3, 15) }] })).text, /moved/);
   assert.deepEqual((await call('cancel_social', { ids: made.map((m: any) => m.id) })).data.cancelled.length, 2);
   assert.match((await call('check_x', {})).text, /not connected yet.*oauth\/x\/start/);
   const res = await fetch(`${SITE}/api/admin/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'diez.gg', password: ADMIN }) });
-  const to = new URL((await fetch(`${SITE}/upload/oauth/x/start`, { redirect: 'manual', headers: { cookie: res.headers.get('set-cookie')!.split(';')[0] } })).headers.get('location')!);
+  const to = new URL((await fetch(`${w.url}/upload/oauth/x/start`, { redirect: 'manual', headers: { cookie: res.headers.get('set-cookie')!.split(';')[0] } })).headers.get('location')!);
   f.xChallenge = to.searchParams.get('code_challenge')!;
   assert.equal((await fetch(`${to.searchParams.get('redirect_uri')}?code=xcode&state=${to.searchParams.get('state')}`)).status, 200);
   assert.match((await call('check_x', {})).text, /@diezDOTgg/);
+  assert.equal((await call('list_social', { platform: 'x' })).data.x, 'connected');
 });
