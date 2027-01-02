@@ -755,9 +755,10 @@ let lastState = '', stale = '', kept = false; // kept: what shows is the last an
 const SIDE = space === 'football' ? '-football' : '', STATE_KEY = `state${SIDE}`;
 const saved = key => { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }, savedState = () => saved(STATE_KEY);
 const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Full: it just isn't kept */ } };
+let asked = 0; // When the server last answered
 async function refresh() {
   let s;
-  try { s = await api('state'); stale = ''; save(STATE_KEY, s); }
+  try { s = await api('state'); asked = Date.now(); stale = ''; save(STATE_KEY, s); }
   catch (err) {
     if (!$('login').hidden) throw err;
     s = state ?? savedState();
@@ -1428,7 +1429,7 @@ async function newer() {
   if (myBuild && build !== myBuild && !picks.size && !document.querySelector('dialog[open]')) return location.reload();
   myBuild ??= build;
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) { newer(); refresh().catch(() => {}); if (here().name === 'ideas') loadIdeas(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) { newer(); if (Date.now() - asked > 60_000) refresh().catch(() => {}); if (here().name === 'ideas') loadIdeas(); } });
 
 async function loadRoot() {
   try { path = (await api('root')).path; }
@@ -1460,8 +1461,8 @@ async function start() {
   $('app').hidden = false;
   route();
   clearInterval(timer);
-  let beat = 0; // The clock ticks every 20 seconds; the server is asked every 3 minutes, and again when the app is opened or something is changed, which keeps the free database well within its day
-  timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 9 === 0) refresh().catch(() => {}); }, 20_000);
+  let beat = 0; // The clock ticks every 20 seconds; the server is asked every 6 minutes, and again when the app is opened (after a minute away) or something is changed, which keeps the free database well within its day
+  timer = setInterval(() => { if (document.hidden) return; tick(); if (++beat % 18 === 0) refresh().catch(() => {}); }, 20_000);
   if (inApp) document.body.classList.add('app');
   await Promise.all([loadRoot(), checkConns(), startPhone(), newer()]);
 }

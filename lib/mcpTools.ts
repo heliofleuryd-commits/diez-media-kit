@@ -17,13 +17,13 @@ const postId = z.string().regex(/^[0-9a-f-]{8,36}$/, 'use an id from list_queue'
 
 interface Post {
   id: string; batch_id: string; platform: string; file_name: string; trial: number; due_at: number | null; status: string;
-  permalink: string | null; published_at: number | null; error: string | null; note: string | null; video: string;
+  permalink: string | null; published_at: number | null; error: string | null; note: string | null; md5: string;
 }
 interface State {
   now: number; dry: boolean; paused: string | null; driveError: string | null; posts: Post[]; usage: Record<string, [number, number]>;
   youtube: { error: string | null; auto: boolean };
 }
-interface Video { id: string; name: string; base: string; version: number | null; ownThumb: string | null; ownCaption: string | null; used: { status: string; due_at: number } | null }
+interface Video { id: string; md5: string; onYoutube: boolean; name: string; base: string; version: number | null; ownThumb: string | null; ownCaption: string | null; used: { status: string; due_at: number } | null }
 interface Folder {
   name: string; folders: { id: string; name: string }[]; videos: Video[];
   kits: Record<string, { thumb: { id: string; errors: string[] } | null; captionId: string | null; facebook?: { why: string; final: boolean } | null }>;
@@ -42,7 +42,9 @@ const line = (p: Post) => [
   p.trial ? 'trial reel' : '', p.error ?? '', p.status === 'posted' ? p.permalink ?? '' : '',
 ].filter(Boolean).join(' | ');
 
-const getState = (c: Channel) => studio<State>(c, 'state');
+/** Only the posts that are needed: the database behind it allows a number of rows a day, and posting stops when they run out. */
+const getState = (c: Channel, ask: { ids?: string[]; batches?: string[]; from?: number; to?: number } = {}) =>
+  studio<State>(c, `queue?${new URLSearchParams(Object.entries(ask).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`);
 const getFolder = async (c: Channel, id?: string) => {
   const at = id ?? (await studio<{ path: { id: string }[] }>(c, 'root')).path.at(-1)!.id;
   return { id: at, ...await studio<Folder>(c, `folder?id=${encodeURIComponent(at)}`) };
@@ -116,9 +118,9 @@ async function schedulePosts(a: ScheduleArgs) {
   if (!wanted.has('instagram') && videos.some(v => v.trial)) throw new StudioError('A trial reel is for Instagram only.', true);
   const early = (a.youtubeMinutesBefore ?? (ball ? 5 : 0)) * MIN, onlyYoutube = !wanted.has('instagram');
   const ytAt = (i: number) => onlyYoutube ? at[i] : at[i] - early;
-  const before = await getState(c);
 
   if (a.preview) {
+    const before = await getState(c, { from: Math.min(...at) - DAY, to: Math.max(...at) + DAY });
     const taken = before.posts.filter(p => p.platform === 'instagram' && (['scheduled', 'preparing', 'ready', 'publishing'].includes(p.status) || p.status === 'posted')).map(p => time(p)!).filter(Boolean);
     const all = [...taken, ...onlyYoutube ? [] : at];
     const peak = Math.max(0, ...all.map(end => at.some(t => t > end - DAY && t <= end) ? all.filter(t => t > end - DAY && t <= end).length : 0));
@@ -128,7 +130,7 @@ async function schedulePosts(a: ScheduleArgs) {
       if (!kit.cover) problems.push('no cover: make one and use cover_upload_link');
       if (!kit.caption && !x.caption?.trim()) problems.push('no caption');
       if (x.v.used && !onlyYoutube && !(a.repost && x.v.used.status === 'posted')) problems.push(x.v.used.status === 'posted' ? 'already on Instagram' : `already in the queue for ${spain(x.v.used.due_at)}`);
-      if (before.posts.some(p => p.platform === 'youtube' && p.video === x.v.id && p.status !== 'waiting' && (isOpen(p) || p.status === 'posted')) && wanted.has('youtube') && (early > 0 || onlyYoutube) && !x.trial) problems.push('already on YouTube or in its queue: leave youtube out');
+      if (x.v.onYoutube && wanted.has('youtube') && (early > 0 || onlyYoutube) && !x.trial) problems.push('already on YouTube or in its queue: leave youtube out');
       if (Math.min(onlyYoutube ? Infinity : at[i], wanted.has('youtube') && !x.trial ? ytAt(i) : Infinity) < before.now + 15 * MIN) problems.push('less than 15 minutes from now');
       const seen = f.kits[x.v.base]?.facebook, notFb = [...(seen && (seen.final || !a.facebookDifferent) ? [seen.why] : []), ...check.facebook].join('; ');
       const caption = x.caption?.trim() || (x.v.ownCaption || f.kits[x.v.base]?.captionId ? (await studio<{ caption: string }>(c, `caption?id=${x.v.ownCaption ?? f.kits[x.v.base].captionId}`)).caption : '');
@@ -149,7 +151,7 @@ async function schedulePosts(a: ScheduleArgs) {
 
   // Football takes one video per call, because each file there is a video of its own. Gaming goes in one piece, all or nothing.
   const groups = ball && !onlyYoutube ? videos.map((_, i) => [i]) : [videos.map((_, i) => i)];
-  const done: number[] = [];
+  const done: number[] = [], batches: string[] = [];
   let stopped = '';
   for (const g of groups) {
     let youtubeBatch: string | null = null;
@@ -160,12 +162,13 @@ async function schedulePosts(a: ScheduleArgs) {
           folderId: f.id, name: ball ? undefined : videos[g[0]].v.base.toUpperCase(),
           items: yt.map(i => ({ fileId: videos[i].v.id, at: toSpain(ytAt(i)), caption: videos[i].caption })),
         })).batchId;
+        batches.push(youtubeBatch);
       }
-      if (!onlyYoutube) await studio(c, 'schedule', {
+      if (!onlyYoutube) batches.push((await studio<{ batchId: string }>(c, 'schedule', {
         // The engine goes by version number, so a list in another order is sent with the times it asks for below
         folderId: f.id, startAt: toSpain(at[g[0]]), gapMinutes: a.gapMinutes, repost: a.repost, facebookDifferent: a.facebookDifferent, autoShift: a.overLimit === 'move', confirm: a.overLimit === 'move',
         items: g.map(i => ({ fileId: videos[i].v.id, caption: videos[i].caption, trial: videos[i].trial })),
-      });
+      })).batchId);
       done.push(...g);
     } catch (e) {
       if (!(e instanceof StudioError)) throw e;
@@ -177,19 +180,18 @@ async function schedulePosts(a: ScheduleArgs) {
   }
 
   // What actually is in the queue now, read back
-  const old = new Set(before.posts.map(p => p.id)), ids = new Set(videos.map(v => v.v.id));
   let fresh: Post[];
   try {
-    const mine = (s: State) => s.posts.filter(p => !old.has(p.id) && ids.has(p.video) && p.status !== 'cancelled');
-    fresh = mine(await getState(c));
+    const mine = async () => batches.length ? (await getState(c, { batches })).posts.filter(p => p.status !== 'cancelled') : [];
+    fresh = await mine();
     let changed = false;
     // Versions come back in number order. Put them in the order asked for.
     if (!ball && done.length && !onlyYoutube) for (const i of done) for (const p of fresh) {
-      if (p.video !== videos[i].v.id || p.platform === 'facebook' || (p.platform === 'youtube' && early > 0)) continue;
+      if (p.md5 !== videos[i].v.md5 || p.platform === 'facebook' || (p.platform === 'youtube' && early > 0)) continue;
       if (p.due_at !== at[i]) { await studio(c, 'retime', { id: p.id, at: toSpain(at[i]) }); changed = true; }
     }
     for (const p of fresh) if (!wanted.has(p.platform) && isOpen(p)) { await studio(c, 'cancel', { id: p.id }); changed = true; }
-    if (changed) fresh = mine(await getState(c));
+    if (changed) fresh = await mine();
   } catch (e) {
     return { warning: `${done.length} of ${videos.length} videos were queued, but the check afterwards failed: ${(e as Error).message} Look at list_queue.`, ...(stopped ? { stopped } : {}) };
   }
@@ -204,7 +206,8 @@ export const TOOLS: Tool[] = [
       channel, search: z.string().max(100).optional().describe('Part of a file name'), platform: platform.optional(), day: day.optional().describe('One Spanish day, "YYYY-MM-DD"'),
       show: z.enum(['upcoming', 'posted', 'all']).default('upcoming').describe('posted and all go back 3 days'), limit: z.number().int().min(1).max(300).default(60),
     }).strict(), async a => {
-      const s = await getState(a.channel);
+      const from = a.day ? ms(`${a.day} 00:00`) : undefined;
+      const s = await getState(a.channel, { from, to: from && from + 25 * 3_600_000 }); // 25: the day the clocks go back
       const fits = (p: Post) => (!a.search || p.file_name.toLowerCase().includes(a.search.toLowerCase())) && (!a.platform || p.platform === a.platform) && (!a.day || (time(p) !== null && spain(time(p)!).startsWith(a.day)));
       const upcoming = (p: Post) => isOpen(p) || p.status === 'publishing';
       const hits = s.posts.filter(p => fits(p) && (a.show === 'all' || (a.show === 'posted' ? p.status === 'posted' : upcoming(p))));
@@ -239,14 +242,14 @@ export const TOOLS: Tool[] = [
     }),
   tool('get_caption', 'read', 'The full caption of a post in the queue (or recently posted).',
     z.object({ channel, id: postId }).strict(), async a => {
-      const p = find(await getState(a.channel), a.id);
+      const p = find(await getState(a.channel, { ids: [a.id] }), a.id);
       return `${p.file_name}, ${p.platform}\n\n${(await studio<{ caption: string }>(a.channel, `post-caption?id=${p.id}`)).caption}`;
     }),
   tool('schedule_posts', 'write', `Queue videos from Drive for Instagram, YouTube and Facebook. Every video needs a cover. Call with preview: true first and fix or mention its problems, then with preview: false. ${GO} Gaming: versions of one video per call. Answers with what is in the queue afterwards.`,
     scheduleInput, schedulePosts),
   tool('move_posts', 'write', `Give queued posts another time, or a failed one another go. ${GO} Instagram and YouTube are separate posts: move both.`,
     z.object({ channel, moves: z.array(z.object({ id: postId, at: when }).strict()).min(1).max(40) }).strict(), async a => {
-      const s = await getState(a.channel), moves = a.moves.map(m => ({ p: find(s, m.id), at: ms(m.at) }));
+      const s = await getState(a.channel, { ids: a.moves.map(m => m.id) }), moves = a.moves.map(m => ({ p: find(s, m.id), at: ms(m.at) }));
       const out: string[] = [];
       for (const { p, at } of moves) {
         try { await studio(a.channel, 'retime', { id: p.id, at: toSpain(at) }); out.push(`${p.file_name} (${p.platform}): moved to ${spain(at)}`); }
@@ -256,12 +259,12 @@ export const TOOLS: Tool[] = [
     }),
   tool('cancel_posts', 'remove', 'Take posts out of the queue. Nothing that is live is touched, and files stay in Drive. Only what the user asked to cancel.',
     z.object({ channel, ids: z.array(postId).min(1).max(50) }).strict(), async a => {
-      const s = await getState(a.channel), posts = a.ids.map(id => find(s, id)), out: string[] = [];
+      const s = await getState(a.channel, { ids: a.ids }), posts = a.ids.map(id => find(s, id)), out: string[] = [];
       for (const p of posts) {
         try { await studio(a.channel, 'cancel', { id: p.id }); out.push(`${p.file_name} (${p.platform}): cancelled`); }
         catch (e) { out.push(`${p.file_name} (${p.platform}): NOT CANCELLED. ${(e as Error).message}`); }
       }
-      const rest = s.posts.filter(p => isOpen(p) && !posts.includes(p) && posts.some(x => x.video === p.video));
+      const rest = s.posts.filter(p => isOpen(p) && !posts.includes(p) && posts.some(x => x.md5 === p.md5));
       return [...out, ...(rest.length ? ['', 'Still queued for the same videos:', ...rest.map(line)] : [])].join('\n');
     }),
   tool('cover_upload_link', 'write', 'A link to save a cover (JPG, 9:16, under 4 MB) for one video in Drive, valid for 30 minutes. It gets the right name and place by itself, and a newer cover wins. A post that is already queued keeps its old cover: cancel it and schedule again, or use swap_youtube_covers.',
@@ -272,14 +275,14 @@ export const TOOLS: Tool[] = [
     }),
   tool('swap_youtube_covers', 'write', 'Give YouTube posts, live or queued, the newest cover from Drive. Instagram covers can only be changed by hand on the phone.',
     z.object({ channel, folderId, ids: z.array(postId).min(1).max(10) }).strict(), async a => {
-      const s = await getState(a.channel), posts = a.ids.map(id => find(s, id));
+      const s = await getState(a.channel, { ids: a.ids }), posts = a.ids.map(id => find(s, id));
       const at = a.folderId ?? (await studio<{ path: { id: string }[] }>(a.channel, 'root')).path.at(-1)!.id;
       const { results } = await studio<{ results: { id: string; file?: string; error?: string }[] }>(a.channel, 'youtube-covers', { folderId: at, items: posts.map(p => ({ id: p.id })) });
       return results.map(r => `${posts.find(p => p.id === r.id)?.file_name}: ${r.error ? `NOT CHANGED. ${r.error}` : 'new cover'}`).join('\n');
     }),
   tool('youtube_now', 'write', `Put a version that is already live on Instagram on YouTube as well, straight away. ${GO}`,
     z.object({ channel, id: postId }).strict(), async a => {
-      const p = find(await getState(a.channel), a.id);
+      const p = find(await getState(a.channel, { ids: [a.id] }), a.id);
       await studio(a.channel, 'youtube-now', { id: p.id });
       return `${p.file_name} is on its way to YouTube.`;
     }),

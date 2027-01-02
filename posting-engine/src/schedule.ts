@@ -19,7 +19,8 @@ export class UserError extends Error {
 
 const LEAD = 15 * MIN;
 const ACTIVE = "(attempted_at IS NOT NULL OR status NOT IN ('failed', 'blocked', 'cancelled', 'skipped'))";
-const OPEN = "('waiting', 'scheduled', 'preparing', 'ready')";
+const OPEN = "('waiting', 'scheduled', 'preparing', 'ready')", BUSY = "('scheduled', 'preparing', 'ready', 'publishing')", PLATFORMS = "('instagram', 'youtube', 'facebook')";
+// A + before a column keeps SQLite from using its index, so a video is looked up by checksum instead of going through every post of a platform
 
 // ---- Checking videos ----
 export interface Check { info: VideoInfo | null; errors: string[]; warnings: string[]; facebook: string[] }
@@ -90,8 +91,10 @@ export async function folderView(run: Run, id: string) {
   const videos = withVersions(c.videos, run.env);
   const prefix = isDry(run.env) ? 'dry:' : '';
   const used = videos.length ? await run.all<{ video_md5: string; status: string; due_at: number; published_at: number | null }>(
-    `SELECT video_md5, status, due_at, published_at FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}
+    `SELECT video_md5, status, due_at, published_at FROM posts WHERE +platform = 'instagram' AND dry_run = ? AND ${ACTIVE}
        AND video_md5 IN (SELECT value FROM json_each(?))`, isDry(run.env) ? 1 : 0, JSON.stringify(videos.map(v => v.f.md5Checksum ?? ''))) : [];
+  const tube = new Set(videos.length ? (await run.all<{ video_md5: string }>(`SELECT video_md5 FROM posts WHERE +platform = 'youtube' AND +status <> 'waiting' AND dry_run = ? AND ${ACTIVE}
+       AND video_md5 IN (SELECT value FROM json_each(?))`, isDry(run.env) ? 1 : 0, JSON.stringify(videos.map(v => v.f.md5Checksum ?? '')))).map(p => p.video_md5) : []);
   const there = videos.length && !isFootball(run.env) ? await onFacebookNow(run) : [], folder = videos.length ? await folderName(run, id) : '';
   const kit = (base: string) => {
     const t = coverOf(c, base);
@@ -105,7 +108,7 @@ export async function folderView(run: Run, id: string) {
     videos: videos.sort((a, b) => uploaded(b.f) - uploaded(a.f)).map(({ f, base, version }) => ({
       id: f.id, name: f.name, base, version, uploaded: uploaded(f), size: Number(f.size ?? 0),
       ownThumb: thumbFor(f, c.images, null)?.id ?? null, ownCaption: ownCaption(f, c)?.id ?? null,
-      used: used.find(u => u.video_md5 === f.md5Checksum) ?? null,
+      md5: f.md5Checksum ?? null, onYoutube: tube.has(f.md5Checksum ?? ''), used: used.find(u => u.video_md5 === f.md5Checksum) ?? null,
     })),
     kits: Object.fromEntries([...new Set(videos.map(v => v.base))].map(b => [b, kit(b)])),
   };
@@ -118,7 +121,7 @@ export async function bankView(run: Run) {
   // Football keeps project files in subfolders: only what is in the folder itself is a video to post
   const all = isFootball(run.env) ? below.filter(v => v.path.at(-1)!.id === root.at(-1)!.id) : below;
   const on = new Map<string, boolean>(); // Checksum -> already live. A live video queued again is a repost, not something new
-  for (const p of await run.all<{ video_md5: string; status: string }>(`SELECT video_md5, status FROM posts WHERE platform = 'instagram' AND dry_run = ? AND ${ACTIVE}`, isDry(run.env) ? 1 : 0))
+  for (const p of await run.all<{ video_md5: string; status: string }>(`SELECT video_md5, status FROM posts WHERE +platform = 'instagram' AND dry_run = ? AND ${ACTIVE} AND video_md5 IN (SELECT value FROM json_each(?))`, isDry(run.env) ? 1 : 0, JSON.stringify(all.map(v => v.f.md5Checksum ?? ''))))
     on.set(p.video_md5, on.get(p.video_md5) || p.status === 'posted');
   const kit = isFootball(run.env) ? await folderContents(run, root.at(-1)!.id) : null; // One folder and one version each, so the caption is one tap away
   const groups = new Map<string, { base: string; path: { id: string; name: string }[]; face: string; total: number; left: number; queued: string[]; captionId: string | null; uploaded: number }>();
@@ -229,7 +232,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   // A repost may follow a posted one, never one that is still in the queue
   const dupes = await run.all<{ file_name: string; status: string }>(
-    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND platform = 'instagram' AND dry_run = ? AND (? = 0 OR status <> 'posted') AND video_md5 IN (SELECT value FROM json_each(?))`,
+    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND +platform = 'instagram' AND dry_run = ? AND (? = 0 OR status <> 'posted') AND video_md5 IN (SELECT value FROM json_each(?))`,
     dry ? 1 : 0, again ? 1 : 0, JSON.stringify(picked.map(v => v.f.md5Checksum)));
   for (const d of dupes) problems.push(`${d.file_name} is already ${d.status === 'posted' ? 'posted' : 'in the queue'}.`);
   if (problems.length) throw new UserError(problems);
@@ -262,8 +265,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
     } else {
       // A version that is on YouTube already, or on its way there, is left alone. A cancelled one isn't there, so it goes again
       const there = await run.all<{ video_md5: string; unique_key: string }>(
-        `SELECT video_md5, unique_key FROM posts WHERE platform = 'youtube' AND dry_run = ? AND ${ACTIVE} AND (unique_key IN (SELECT value FROM json_each(?))
-           OR (status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?))))`,
+        `SELECT video_md5, unique_key FROM posts WHERE +platform = 'youtube' AND dry_run = ?1 AND ${ACTIVE} AND unique_key IN (SELECT value FROM json_each(?2))
+         UNION SELECT video_md5, unique_key FROM posts WHERE +platform = 'youtube' AND dry_run = ?1 AND ${ACTIVE} AND +status <> 'waiting' AND video_md5 IN (SELECT value FROM json_each(?3))`,
         dry ? 1 : 0, JSON.stringify(real.map(ytKey)), JSON.stringify(real.map(v => v.f.md5Checksum)));
       for (const v of real) {
         if (there.some(t => t.video_md5 === v.f.md5Checksum || t.unique_key === ytKey(v))) continue;
@@ -275,8 +278,8 @@ export async function schedule(run: Run, input: ScheduleInput) {
 
   // ---- 24-hour limits ----
   const busy = await run.all<{ platform: string; t: number }>(
-    `SELECT platform, COALESCE(published_at, due_at) AS t FROM posts WHERE dry_run = ? AND (status IN ('scheduled', 'preparing', 'ready', 'publishing')
-       OR (status = 'posted' AND published_at > ?))`, dry ? 1 : 0, run.now - DAY);
+    `SELECT platform, COALESCE(published_at, due_at) AS t FROM posts WHERE dry_run = ?1 AND status IN ${BUSY}
+     UNION ALL SELECT platform, published_at FROM posts WHERE dry_run = ?1 AND +status = 'posted' AND platform IN ${PLATFORMS} AND published_at > ?2`, dry ? 1 : 0, run.now - DAY);
   const on = (platform: string) => busy.filter(b => b.platform === platform).map(b => b.t);
   const times = input.peak ? peakTimes(start, picked.length, on('instagram')) : picked.map((_, i) => start + i * gap * MIN);
   const over: string[] = [];
@@ -317,7 +320,7 @@ export async function schedule(run: Run, input: ScheduleInput) {
     throw e;
   }
   return {
-    count: picked.length, first: times[0], last: times.at(-1)!,
+    batchId, count: picked.length, first: times[0], last: times.at(-1)!,
     facebook: fb ? null : `Not going to Facebook: ${fbNote}.`,
     youtube: ytAll.length,
   };
@@ -439,11 +442,11 @@ export async function scheduleYoutube(run: Run, input: YoutubeInput) {
   }
   if (new Set(picked.map(p => p.f.md5Checksum)).size < picked.length) problems.push('Two of the files are identical.');
   for (const d of await run.all<{ file_name: string; status: string }>(
-    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND platform = 'youtube' AND status <> 'waiting' AND dry_run = ? AND video_md5 IN (SELECT value FROM json_each(?))`,
+    `SELECT file_name, status FROM posts WHERE ${ACTIVE} AND +platform = 'youtube' AND +status <> 'waiting' AND dry_run = ? AND video_md5 IN (SELECT value FROM json_each(?))`,
     dry ? 1 : 0, JSON.stringify(picked.map(p => p.f.md5Checksum)))) problems.push(`${d.file_name} is already ${d.status === 'posted' ? 'on YouTube' : 'in the YouTube queue'}.`);
   const busy = await run.all<{ t: number }>(
-    `SELECT COALESCE(published_at, due_at) AS t FROM posts WHERE platform = 'youtube' AND dry_run = ? AND (status IN ('scheduled', 'preparing', 'ready', 'publishing')
-       OR (status = 'posted' AND published_at > ?))`, dry ? 1 : 0, run.now - DAY);
+    `SELECT COALESCE(published_at, due_at) AS t FROM posts WHERE +platform = 'youtube' AND dry_run = ?1 AND status IN ${BUSY}
+     UNION ALL SELECT published_at FROM posts WHERE platform = 'youtube' AND dry_run = ?1 AND +status = 'posted' AND published_at > ?2`, dry ? 1 : 0, run.now - DAY);
   const peak = peak24h(busy.map(b => b.t), picked.map(p => p.at));
   if (peak > YT_LIMIT) problems.push(`This puts ${peak} YouTube posts in one 24-hour stretch. The limit is ${YT_LIMIT}.`);
   if (problems.length) throw new UserError(problems);
@@ -550,13 +553,46 @@ export async function earlier(run: Run, before = run.now - 3 * DAY, skip = 0) {
   return { posts: fresh.filter(r => keep.has(name(r.file_name))), videos: keep.size, more: names.length > skip + 10 };
 }
 
+/** Everything still to go out, and what happened since ?2. In parts, so each finds its posts by time: together they would go through every post ever made. */
+const NOW_AND_NEXT = `SELECT * FROM posts WHERE status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing')
+  UNION ALL SELECT * FROM posts WHERE +status = 'posted' AND platform IN ${PLATFORMS} AND published_at > ?2
+  UNION ALL SELECT * FROM posts WHERE status IN ('failed', 'blocked', 'cancelled', 'skipped') AND due_at > ?2
+  UNION ALL SELECT * FROM posts WHERE status IN ('failed', 'blocked', 'cancelled', 'skipped') AND due_at IS NULL AND created_at > ?2`;
+
+export interface QueueAsk { /** IDs or how they start, with what else is queued of the same videos */ ids?: string[]; batches?: string[]; /** Only what is due or went out between these */ from?: number; to?: number }
+/** What chat needs of the queue: no covers, no messages, and only the posts it asks for. Always with what failed in the last 3 days, unless it asks for certain posts. */
+export async function queue(run: Run, ask: QueueAsk) {
+  const dry = isDry(run.env) ? 1 : 0, from = ask.from ?? run.now - 3 * DAY, to = ask.to ?? 9e15;
+  const COLS = 'p.id, p.batch_id, p.platform, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.video_md5 AS md5';
+  type Row = PostRow & { published_at: number | null; md5: string };
+  let posts: Row[];
+  if (ask.batches) posts = await run.all<Row>(`SELECT ${COLS} FROM posts p WHERE p.dry_run = ? AND p.batch_id IN (SELECT value FROM json_each(?))`, dry, JSON.stringify(ask.batches));
+  else if (ask.ids) {
+    const ids = ask.ids.filter(i => /^[0-9a-f-]{8,36}$/.test(i)); // g comes after every character of an ID
+    const own = await run.all<Row>(`SELECT ${COLS} FROM json_each(?2) j CROSS JOIN posts p ON p.id >= j.value AND p.id < j.value || 'g' WHERE p.dry_run = ?1`, dry, JSON.stringify(ids));
+    const same = await run.all<Row>(`SELECT ${COLS} FROM posts p WHERE p.dry_run = ? AND +p.status IN ${OPEN} AND p.video_md5 IN (SELECT value FROM json_each(?))`, dry, JSON.stringify(own.map(p => p.md5)));
+    posts = [...new Map([...own, ...same].map(p => [p.id, p])).values()];
+  } else posts = await run.all<Row>(`SELECT ${COLS} FROM posts p WHERE p.dry_run = ?1 AND p.status = 'waiting'
+    UNION ALL SELECT ${COLS} FROM posts p WHERE p.dry_run = ?1 AND p.status IN ${BUSY} AND p.due_at BETWEEN ?2 AND ?3
+    UNION ALL SELECT ${COLS} FROM posts p WHERE p.dry_run = ?1 AND +p.status = 'posted' AND p.platform IN ${PLATFORMS} AND p.published_at BETWEEN ?2 AND ?3
+    UNION ALL SELECT ${COLS} FROM posts p WHERE p.dry_run = ?1 AND p.status IN ('failed', 'blocked', 'cancelled', 'skipped') AND p.due_at > ?4`, dry, from, to, run.now - 3 * DAY);
+  const set = new Map((await run.all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE key IN ('paused', 'drive_error', 'youtube_error', 'youtube_auto')")).map(s => [s.key, s.value]));
+  const counts = await run.all<{ platform: string; n: number }>(`SELECT platform, COUNT(*) AS n FROM posts WHERE platform IN ${PLATFORMS} AND dry_run = ? AND published_at > ? GROUP BY platform`, dry, run.now - DAY);
+  const n = (p: string) => counts.find(c => c.platform === p)?.n ?? 0, at = (p: Row) => p.published_at ?? p.due_at ?? 9e15;
+  return {
+    now: run.now, dry: Boolean(dry), paused: set.get('paused') || null, driveError: set.get('drive_error') || null, posts: posts.sort((a, b) => at(a) - at(b)),
+    usage: { instagram: [n('instagram'), IG_LIMIT], facebook: [n('facebook'), FB_LIMIT], youtube: [n('youtube'), YT_LIMIT] },
+    youtube: { error: set.get('youtube_error') || null, auto: Boolean(set.get('youtube_auto')) },
+  };
+}
+
 export async function state(run: Run) {
   const { env } = run, dry = isDry(env) ? 1 : 0;
   const [posts, events, counts, paused, driveError, google, canSave] = [
     await run.all(`SELECT p.id, p.batch_id, p.platform, p.version, p.file_name, p.trial, p.due_at, p.status, p.permalink, p.published_at, p.error, p.note, p.views, p.likes,
         p.platform = 'instagram' AND p.unique_key LIKE '%ig:%:%' AS again, b.video_name, b.folder_id, CASE WHEN t.kind = 'thumb' THEN t.drive_file_id END AS thumb, va.drive_file_id AS video
-      FROM posts p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
-      WHERE p.dry_run = ?1 AND (p.status IN ('waiting', 'scheduled', 'preparing', 'ready', 'publishing') OR COALESCE(p.published_at, p.due_at, p.created_at) > ?2)
+      FROM (${NOW_AND_NEXT}) p JOIN batches b ON b.id = p.batch_id JOIN assets t ON t.id = p.thumb_asset_id JOIN assets va ON va.id = p.video_asset_id
+      WHERE p.dry_run = ?1
       ORDER BY COALESCE(p.published_at, p.due_at, 9e15) LIMIT 1500`, dry, run.now - 3 * DAY),
     await run.all('SELECT at, level, message FROM events ORDER BY id DESC LIMIT 60'),
     await run.all<{ platform: string; n: number }>('SELECT platform, COUNT(*) AS n FROM posts WHERE platform IN (\'instagram\', \'facebook\', \'youtube\') AND dry_run = ? AND published_at > ? GROUP BY platform', dry, run.now - DAY),
