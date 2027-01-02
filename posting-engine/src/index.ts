@@ -1,6 +1,6 @@
-import { GAMING_CRON, STATS_CRON, Run, home, isDry, spaceEnv, type Env } from './env.ts';
+import { GAMING_CRON, SOCIAL_CRON, STATS_CRON, Run, home, isDry, spaceEnv, type Env } from './env.ts';
 import { safeEqual, sign } from './crypto.ts';
-import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath, saveCover, watch, watchVideo } from './drive.ts';
+import { connectUrl, download, DriveError, finishConnect, folderName, preview, rootPath, saveCover, savePicture, watch, watchVideo } from './drive.ts';
 import { MetaError, metaPages, verifyAccounts } from './meta.ts';
 import { publishLane, youtubeLane } from './engine.ts';
 import { filesLane, media } from './files.ts';
@@ -10,6 +10,7 @@ import { addIdea, changeIdea, deleteIdea, ideaCover, listIdeas, saveShared } fro
 import { readStats } from './winner.ts';
 import { facebookPosts, statsLane } from './stats.ts';
 import { channelLane } from './channel.ts';
+import { socialCancel, socialLane, socialList, socialMove, socialSchedule, type SocialInput, xCheck } from './social.ts';
 import { respread } from './oneoff.ts';
 import { cancelBatch, cancelPost, earlier, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
@@ -114,6 +115,13 @@ async function api(req: Request, run: Run, path: string, url: URL): Promise<Resp
     }
     case 'GET watch': return json(await watchVideo(run, url.searchParams.get('id') ?? ''));
     case 'POST cover': return json(await saveCover(run, url.searchParams.get('id') ?? '', new Uint8Array(await req.arrayBuffer())));
+    // X posts and Facebook picture sets
+    case 'POST picture': return json(await savePicture(run, url.searchParams.get('name') ?? '', new Uint8Array(await req.arrayBuffer())));
+    case 'GET social': return json(await socialList(run));
+    case 'POST social-schedule': return json(await socialSchedule(run, await req.json<SocialInput>()));
+    case 'POST x-check': return json(await xCheck(run));
+    case 'POST social-cancel': return json(await socialCancel(run, (await req.json<{ ids: string[] }>()).ids));
+    case 'POST social-move': { const b = await req.json<{ id: string; at: string }>(); await socialMove(run, b.id, b.at); return json({ ok: true }); }
     // Same check as check-meta, but never restarts a stopped queue
     case 'GET meta': return json({ ...await verifyAccounts(run), ...await readStats(run) });
     // Which Pages and Instagram accounts the Meta token can post to: to find the football IDs
@@ -207,6 +215,7 @@ export default {
       }
       return;
     }
+    if (event.cron === SOCIAL_CRON) return socialLane(new Run(main, now, 42, 40)); // A step can take a few more than it may start with
     if (football && !main.DB_FOOTBALL) return;
     const env = spaceEnv(main, football ? 'football' : 'gaming');
     if (!football) try { await respread(new Run(env, now)); } catch (e) { console.error('respread:', (e as Error).message); } // One night only, see oneoff.ts

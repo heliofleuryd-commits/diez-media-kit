@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import { parseSpain, toSpain } from '../posting-engine/src/time';
 import { studio, StudioError, type Channel } from './studio';
-import { signCover } from './mcpAuth';
+import { signCover, signPicture } from './mcpAuth';
 
 const MIN = 60_000, DAY = 86_400_000, IG_LIMIT = 50;
 
@@ -283,6 +283,42 @@ export const TOOLS: Tool[] = [
       await studio(a.channel, 'youtube-now', { id: p.id });
       return `${p.file_name} is on its way to YouTube.`;
     }),
+  tool('picture_upload_link', 'write', 'A link to save pictures (JPG or PNG, under 4 MB each) in Drive for X posts and Facebook picture sets, valid for 30 minutes and for as many pictures as you like. Each upload answers with the file id that schedule_social needs.',
+    z.object({}).strict(), async (_a, origin) => {
+      const url = `${origin}/api/studio/picture?t=${await signPicture()}`;
+      return `Send each picture with:\ncurl -sS --fail-with-body --data-binary @picture.jpg -H 'Content-Type: image/jpeg' '${url}&name=NAME'`;
+    }),
+  tool('schedule_social', 'write', `Queue posts on X (@diezDOTgg: words, 1 to 20 pictures, or one video) and picture sets on the Facebook Page (1 to 10 pictures). All or nothing: one problem and none is queued. The same files never go to the same place twice, unless again is true. No links in X texts, they cost 13 times as much. A post goes out within 3 minutes after its time. ${GO}`,
+    z.object({ posts: z.array(z.object({
+      platform: z.enum(['x', 'facebook']), at: when, text: z.string().max(4000),
+      files: z.array(z.string().regex(/^[\w-]{1,200}$/)).max(20).default([]).describe('Drive file ids, in the order they show: from picture_upload_link, or a video from list_videos or Drive'),
+      again: z.boolean().optional().describe('Post files again that already went there. Only if the user asked for it.'),
+    }).strict()).min(1).max(60) }).strict(), a => studio('gaming', 'social-schedule', { items: a.posts })),
+  tool('list_social', 'read', 'What is queued on X and as Facebook picture sets, what went out in the last 3 days, and whether X is connected. Times are Spanish. Videos on Facebook, Instagram and YouTube are in list_queue.',
+    z.object({ platform: z.enum(['x', 'facebook']).optional(), day: day.optional().describe('One Spanish day, "YYYY-MM-DD"'), show: z.enum(['upcoming', 'posted', 'failed', 'all']).default('all') }).strict(), async a => {
+      const s = await studio<{ now: number; dry: boolean; paused: string | null; x: { ready: boolean; error: string | null }; posts: { id: string; platform: string; text: string; media: string[]; due_at: number; status: string; permalink: string | null; published_at: number | null; error: string | null }[] }>('gaming', 'social');
+      const group = (st: string) => st === 'posted' || st === 'failed' ? st : 'upcoming';
+      const hits = s.posts.filter(p => (!a.platform || p.platform === a.platform) && (!a.day || spain(p.due_at).startsWith(a.day)) && (a.show === 'all' || group(p.status) === a.show));
+      return {
+        now: spain(s.now), ...(s.dry ? { dryRun: 'nothing is really posted' } : {}), x: s.x.error ?? (s.x.ready ? 'connected' : 'the keys are not in yet'), ...(s.paused ? { facebookStopped: s.paused } : {}),
+        posts: hits.slice(0, 300).map(p => [p.id, spain(p.published_at ?? p.due_at), p.platform, p.status, `${p.media.length} file${p.media.length === 1 ? '' : 's'}`, p.text.split('\n')[0].slice(0, 80), p.error ?? '', p.permalink ?? ''].filter(Boolean).join(' | ')),
+        ...(hits.length > 300 ? { more: `${hits.length - 300} more: pick a day` } : {}),
+      };
+    }),
+  tool('move_social', 'write', `Give queued X posts or Facebook picture sets another time, or one that failed without going out another go. ${GO}`,
+    z.object({ moves: z.array(z.object({ id: z.string().uuid(), at: when }).strict()).min(1).max(40) }).strict(), async a => {
+      const out: string[] = [];
+      for (const m of a.moves) {
+        try { await studio('gaming', 'social-move', m); out.push(`${m.id}: moved to ${m.at}`); } catch (e) { out.push(`${m.id}: NOT MOVED. ${(e as Error).message}`); }
+      }
+      return out.join('\n');
+    }),
+  tool('cancel_social', 'remove', 'Take X posts or Facebook picture sets out of the queue. Nothing that is live is touched. Only what the user asked to cancel.',
+    z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(), async a => {
+      const { cancelled } = await studio<{ cancelled: string[] }>('gaming', 'social-cancel', { ids: a.ids }), left = a.ids.filter(i => !cancelled.includes(i));
+      return { cancelled, ...(left.length ? { notCancelled: left, why: 'already going out, out, or not in the list' } : {}) };
+    }),
+  tool('check_x', 'read', 'Check that the X keys work and belong to @diezDOTgg. Posts nothing.', z.object({}).strict(), async () => `The X keys work, for @${(await studio<{ account: string }>('gaming', 'x-check', {})).account}.`),
   tool('resume_queue', 'write', 'When list_queue says the queue is stopped: check the Meta connection and start it again if all is well.',
     z.object({ channel }).strict(), async a => { await studio(a.channel, 'check-meta', {}); return 'The Meta connection works and the queue is running.'; }),
 ];

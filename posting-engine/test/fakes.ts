@@ -1,5 +1,5 @@
 // Stand-ins for Google Drive and Meta. Meta's fake really downloads the video from the Worker, like the real one.
-import { createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
+import { createDecipheriv, createECDH, createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -146,7 +146,8 @@ export class Fakes {
       const f = this.add(m.parents[0], m.name, new Uint8Array(Buffer.from(data, 'latin1')), m.mimeType); f.created = Date.now();
       return send({ id: f.id, name: f.name });
     }
-    if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send);
+    if (path.startsWith('/drive/v3/')) return this.drive(q, s, url, path.slice(10), send, body);
+    if (path.startsWith('/2/')) return this.x(q, s, url, path, Buffer.concat(chunks), send);
     this.metaCalls.push(`${q.method} ${path}`);
     if (path.startsWith('/video-upload/')) return this.fbUpload(q, path, send);
     return this.graph(q, s, url, path.replace('/v27.0/', ''), body, send);
@@ -155,8 +156,9 @@ export class Fakes {
   private meta(f: FakeFile) {
     return { id: f.id, parents: [f.parent], name: f.name, mimeType: f.mime, trashed: Boolean(f.trashed), ...(f.mime.startsWith('video/') ? { thumbnailLink: `${this.url}/preview/${f.id}=s220` } : {}), createdTime: new Date(f.created ?? this.now).toISOString(), ...(f.mime.includes('google-apps') ? {} : { size: String(f.size ?? f.data.length), md5Checksum: md5(f.data) }) };
   }
-  private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void) {
+  private drive(q: IncomingMessage, s: ServerResponse, url: URL, rest: string, send: (j: unknown, st?: number) => void, body: string) {
     if (q.headers.authorization !== 'Bearer drive-access') return send({ error: { message: 'no' } }, 401);
+    if (rest === 'files' && q.method === 'POST') { const m = JSON.parse(body); return send({ id: this.folder(m.name, m.parents[0]) }); }
     if (rest === 'files') {
       const query = url.searchParams.get('q')!;
       const parent = query.match(/^'([^']+)' in parents/)![1];
@@ -213,6 +215,48 @@ export class Fakes {
     this.errors.push(`Unexpected YouTube call ${q.method} ${path}`); send({}, 404);
   }
 
+  pagePhotos = new Map<string, string>();
+  pageSets: { at: number; text: string; files: string[] }[] = [];
+  // ---- X ----
+  xPosts: { at: number; text?: string; files: string[] }[] = [];
+  xCalls: string[] = [];
+  xAnswer: number | 'hang' | null = null; // What the next posts get instead of a yes
+  xUser = 'diezDOTgg';
+  xAppendFails = 0;
+  private xMedia = new Map<string, { got: Buffer[]; size: number; type: string; sha?: string; polls: number }>();
+  private x(q: IncomingMessage, s: ServerResponse, url: URL, path: string, body: Buffer, send: (j: unknown, st?: number) => void) {
+    this.xCalls.push(`${q.method} ${path}`);
+    const o = Object.fromEntries([...(q.headers.authorization ?? '').matchAll(/(oauth_\w+)="([^"]*)"/g)].map(m => [m[1], decodeURIComponent(m[2])]));
+    const enc = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    const { oauth_signature, ...rest } = o, all = [...Object.entries(rest), ...url.searchParams].map(([k, v]) => `${enc(k)}=${enc(v)}`).sort().join('&');
+    const want = createHmac('sha1', 'x-secret&x-access-secret').update(`${q.method}&${enc(this.url + path)}&${enc(all)}`).digest('base64');
+    if (oauth_signature !== want || o.oauth_token !== '42-access') return send({ title: 'Unauthorized' }, 401);
+    if (path === '/2/users/me') return send({ data: { id: '42', username: this.xUser } });
+    const part = (name: string) => { const t = body.toString('latin1'), i = t.indexOf(`name="${name}"`), a = t.indexOf('\r\n\r\n', i) + 4; return i < 0 ? null : body.subarray(a, t.indexOf(`\r\n--${q.headers['content-type']!.split('boundary=')[1]}`, a)); };
+    if (path === '/2/media/upload' && q.method === 'POST') {
+      if (part('media_category')?.toString() !== 'tweet_image') return send({ detail: 'bad category' }, 400);
+      const id = `XM${++this.n}`; this.xMedia.set(id, { got: [], size: 0, type: 'image', sha: md5(part('media')!), polls: 9 }); return send({ data: { id } });
+    }
+    if (path === '/2/media/upload') { const m = this.xMedia.get(url.searchParams.get('media_id')!)!; return send({ data: { processing_info: { state: ++m.polls > 1 ? 'succeeded' : 'in_progress' } } }); }
+    if (path === '/2/media/upload/initialize') { const j = JSON.parse(body.toString()), id = `XM${++this.n}`; this.xMedia.set(id, { got: [], size: j.total_bytes, type: j.media_type, polls: 0 }); return send({ data: { id } }); }
+    const [, id, what] = path.match(/^\/2\/media\/upload\/(\w+)\/(\w+)$/) ?? [], m = this.xMedia.get(id);
+    if (m && what === 'append') {
+      if (this.xAppendFails > 0) { this.xAppendFails--; return send({}, 503); }
+      const b = Buffer.from(part('media')!); if (b.length > 8 * 1024 * 1024) return send({ detail: 'too big' }, 413);
+      m.got[Number(part('segment_index'))] = b; return send({ data: {} });
+    }
+    if (m && what === 'finalize') { const b = Buffer.concat(m.got); if (b.length !== m.size) return send({ detail: 'incomplete' }, 400); m.sha = md5(b); return send({ data: { id, processing_info: { state: 'pending', check_after_secs: 1 } } }); }
+    if (path === '/2/tweets') {
+      const j = JSON.parse(body.toString()), ids: string[] = j.media?.media_ids ?? [];
+      if (typeof this.xAnswer === 'number') return send({ detail: 'no' }, this.xAnswer);
+      if (ids.some(i => !this.xMedia.get(i)?.sha || this.xMedia.get(i)!.polls < 2)) return send({ detail: 'media not ready' }, 400);
+      this.xPosts.push({ at: this.now, text: j.text, files: ids.map(i => this.xMedia.get(i)!.sha!) });
+      if (this.xAnswer === 'hang') return void s.destroy();
+      return send({ data: { id: String(++this.n), text: j.text } }, 201);
+    }
+    this.errors.push(`Unexpected X call ${q.method} ${path}`); send({}, 404);
+  }
+
   private picture(id: string) {
     const hue = [...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 360;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="270" height="480"><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${hue} 80% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 75% 40%)"/></linearGradient><rect width="270" height="480" fill="url(#g)"/></svg>`;
@@ -237,10 +281,20 @@ export class Fakes {
     const token = multipart ? body.match(/name="access_token"\r\n\r\n([^\r]+)/)?.[1] : p.access_token;
     if (this.tokenDead) return send({ error: { code: 190, message: 'Error validating access token: Session has expired' } }, 400);
     if (this.rateLimited) return send({ error: { code: 4, message: '(#4) Application request limit reached' } }, 400);
-    const needsPage = path.includes('video_reels') || path.includes('published_posts') || path.includes('thumbnails') || this.fb.has(path);
+    const needsPage = path.includes('video_reels') || path.includes('published_posts') || path.includes('thumbnails') || path === 'PAGE/photos' || path === 'PAGE/feed' || this.fb.has(path);
     if (token !== (needsPage ? 'page-token' : 'system-token')) return send({ error: { code: 200, message: `wrong token for ${path}` } }, 403);
 
     if (path === 'PAGE') return send(p.fields === 'access_token' ? { access_token: 'page-token' } : { name: 'Diez', instagram_business_account: { id: 'IGUSER', username: 'diez.gg' } });
+    if (path === 'PAGE/photos') {
+      if (!/name="published"\r\n\r\nfalse/.test(body)) return send({ error: { code: 100, message: 'would be its own post' } }, 400);
+      const i = body.indexOf('name="source"'), a = body.indexOf('\r\n\r\n', i) + 4, id = `P${++this.n}`;
+      this.pagePhotos.set(id, md5(Buffer.from(body.slice(a, body.indexOf(`\r\n--${q.headers['content-type']!.split('boundary=')[1]}`, a)), 'latin1')));
+      return send({ id });
+    }
+    if (path === 'PAGE/feed') {
+      const ids = Object.keys(p).filter(k => k.startsWith('attached_media')).map(k => JSON.parse(p[k]).media_fbid);
+      this.pageSets.push({ at: this.now, text: p.message, files: ids.map(i => this.pagePhotos.get(i)!) }); return send({ id: `PAGE_${++this.n}` });
+    }
     if (path === 'PAGE/published_posts') return send({ data: [{ id: 'PAGE_1', message: this.pageMessage, created_time: new Date(this.now - 60_000).toISOString().replace('.000Z', '+0000'), permalink_url: '/reel/1/' }] });
     if (path === 'IGUSER/content_publishing_limit') return send({ data: [{ quota_usage: this.quota, config: { quota_total: 50, quota_duration: 86400 } }] });
     if (path === 'IGUSER/media' && q.method === 'GET' && p.fields.includes('insights') && !this.canReadViews) return send({ error: { code: 10, message: 'Application does not have permission for this action' } }, 400);

@@ -6,8 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   // Runs every minute. Cron is always UTC; Spanish time is converted when you schedule.
-  // The first line is gaming. The next two are football's own run: even and odd minutes (see GAMING_CRON in env.ts). The last is the hourly stats run.
-  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *", "13 * * * *"] },
+  // The first line is gaming. The next two are football's own run: even and odd minutes (see GAMING_CRON in env.ts). Then the hourly stats run, and every 3 minutes X and the Facebook picture sets. The free plan allows 5 lines.
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "1-59/2 * * * *", "13 * * * *", "2-59/3 * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -34,6 +34,8 @@
     // Diez's gaming channel. Any other one (football: Diez Ball) is refused when connecting.
     "YT_CHANNEL_ID": "UCdxcmyJzU0jkjj9fiddKWVQ",
     "YT_CHANNEL_NAME": "DIEZ (@imDiez)",
+    // The X account the keys must belong to
+    "X_USERNAME": "diezDOTgg",
     // Football side: Instagram @diezballl and the channel Diez Ball. The Page is Diezball10, shared to the diez.gg portfolio and assigned to the posting key.
     "FOOTBALL_DRIVE_ROOT_PATH": "DiezBall",
     "FOOTBALL_FB_PAGE_ID": "1140770989123210",

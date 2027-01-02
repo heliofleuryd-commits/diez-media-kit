@@ -9,7 +9,7 @@
     "migrate": "wrangler d1 migrations apply diez-posting --remote",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/unit.test.ts test/channel.test.ts test/reads.test.ts test/e2e.test.ts",
+    "test": "node --test --test-concurrency=1 test/unit.test.ts test/channel.test.ts test/reads.test.ts test/social.test.ts test/e2e.test.ts",
     "test:connector": "node --test test/connector.test.ts"
   },
   "devDependencies": {
