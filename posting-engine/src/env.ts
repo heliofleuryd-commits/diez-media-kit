@@ -24,7 +24,7 @@ export interface Env {
   /** Set by spaceEnv: which side this is, and the gaming side, where the phones and the login are kept. */
   SPACE?: Space;
   HOME?: Env;
-  /** The only X account the keys may belong to. */
+  /** The only X account that may be connected. */
   X_USERNAME: string;
   // Secrets
   UPLOAD_PASSWORD?: string;
@@ -32,10 +32,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REFRESH_TOKEN?: string;
-  X_API_KEY?: string;
-  X_API_SECRET?: string;
-  X_ACCESS_TOKEN?: string;
-  X_ACCESS_SECRET?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
   /** Which upload of the Worker is running, so an open app knows when to reload. */
   VERSION?: { id: string };
   // Only set by the local tests, to point at fake servers

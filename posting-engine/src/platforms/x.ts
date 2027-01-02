@@ -1,6 +1,8 @@
 // X: pictures, picture sets and videos on one account. X charges per post, and much more for a post with a link in it.
-// The four keys belong to Diez's own app and account and don't expire, so there is no sign-in to keep alive.
-import { getSetting, putSetting, type Env, type Run } from '../env.ts';
+// Diez signs in once (OAuth 2.0; X refuses the older kind for apps made since December 2026). A sign-in lasts two hours and is renewed
+// with a key that works once, so each new one is saved before anything else happens.
+import { getSetting, Lock, MIN, putSetting, type Env, type Run } from '../env.ts';
+import { decrypt, encrypt, randomToken } from '../crypto.ts';
 import { downloadRange } from '../drive.ts';
 
 /**
@@ -15,29 +17,91 @@ export class SocialError extends Error {
 /** X takes at most 8 MB at a time. */
 export const SEGMENT = 8_000_000;
 const api = (env: Env) => env.X_API_BASE || 'https://api.x.com';
-export const xReady = (env: Env) => Boolean(env.X_API_KEY && env.X_API_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET);
+export const xReady = async (run: Run) => Boolean(run.env.X_CLIENT_ID && run.env.X_CLIENT_SECRET && await getSetting(run, 'x_tokens'));
 
-// ---- Signing (OAuth 1.0a) ----
-const pct = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-/** The body isn't part of the signature: everything here is JSON or multipart. */
-export async function oauthHeader(env: Env, method: string, url: string, nonce: string, seconds: number) {
-  const u = new URL(url);
-  const own: [string, string][] = [['oauth_consumer_key', env.X_API_KEY!], ['oauth_nonce', nonce], ['oauth_signature_method', 'HMAC-SHA1'],
-    ['oauth_timestamp', String(seconds)], ['oauth_token', env.X_ACCESS_TOKEN!], ['oauth_version', '1.0']];
-  const all = [...own, ...u.searchParams].map(([k, v]) => `${pct(k)}=${pct(v)}`).sort().join('&');
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(`${pct(env.X_API_SECRET!)}&${pct(env.X_ACCESS_SECRET!)}`), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`${method}&${pct(u.origin + u.pathname)}&${pct(all)}`));
-  return `OAuth ${[...own, ['oauth_signature', btoa(String.fromCharCode(...new Uint8Array(sig)))]].map(([k, v]) => `${k}="${pct(v)}"`).join(', ')}`;
+// ---- Sign-in ----
+const SCOPES = 'tweet.read tweet.write users.read media.write offline.access';
+const callback = (env: Env) => `${env.WORKER_URL}/upload/oauth/x/callback`;
+const base64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+interface Tokens { access: string; until: number; refresh: string }
+interface TokenAnswer { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string }
+/** Read once per run, and only replaced by this run itself. */
+const held = new WeakMap<Run, Tokens>();
+
+export async function xConnectUrl(run: Run) {
+  const { env } = run;
+  if (!env.X_CLIENT_ID || !env.X_CLIENT_SECRET) throw new SocialError('Add the X_CLIENT_ID and X_CLIENT_SECRET secrets first (see SETUP.md).', 'stop');
+  const state = randomToken(), verifier = randomToken() + randomToken();
+  await run.batch([putSetting(run, 'x_state', `${state}.${Date.now() + 10 * MIN}.${verifier}`)]);
+  const code_challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  return `https://x.com/i/oauth2/authorize?${new URLSearchParams({
+    response_type: 'code', client_id: env.X_CLIENT_ID, redirect_uri: callback(env), scope: SCOPES, state, code_challenge, code_challenge_method: 'S256',
+  }).toString().replaceAll('+', '%20')}`;
+}
+
+async function askX(run: Run, params: Record<string, string>): Promise<{ status: number; j: TokenAnswer }> {
+  const { env } = run;
+  let res: Response;
+  try {
+    res = await run.fetch(`${api(env)}/2/oauth2/token`, {
+      method: 'POST', body: new URLSearchParams(params), headers: { Authorization: `Basic ${btoa(`${encodeURIComponent(env.X_CLIENT_ID!)}:${encodeURIComponent(env.X_CLIENT_SECRET!)}`)}` },
+    });
+  } catch { throw new SocialError('No answer from X while signing in', 'unclear'); }
+  return { status: res.status, j: await res.json<TokenAnswer>().catch(() => ({})) };
+}
+const toTokens = (j: TokenAnswer): Tokens => ({ access: j.access_token!, refresh: j.refresh_token!, until: Date.now() + (j.expires_in ?? 7200) * 1000 });
+const boxed = (run: Run, t: Tokens) => encrypt(run.env.X_CLIENT_SECRET!, JSON.stringify(t));
+
+export async function xFinishConnect(run: Run, code: string, state: string) {
+  const [want, until, verifier] = (await getSetting(run, 'x_state') ?? '').split('.');
+  if (!want || want !== state || Number(until) < Date.now()) throw new SocialError('This sign-in link expired. Open the connect link again.', 'stop');
+  await run.exec("DELETE FROM settings WHERE key = 'x_state'"); // One use only
+  const { status, j } = await askX(run, { code, grant_type: 'authorization_code', redirect_uri: callback(run.env), code_verifier: verifier });
+  if (!j.access_token || !j.refresh_token) throw new SocialError(`X did not complete the sign-in (${j.error_description ?? j.error ?? status}).`, 'stop');
+  const missing = SCOPES.split(' ').filter(s => !(j.scope ?? SCOPES).split(' ').includes(s));
+  if (missing.length) throw new SocialError(`X did not give these permissions: ${missing.join(', ')}.`, 'stop');
+  held.set(run, toTokens(j));
+  await xVerify(run); // Before it is saved: no other account can ever be stored
+  await run.batch([putSetting(run, 'x_tokens', await boxed(run, held.get(run)!)), run.stmt("DELETE FROM settings WHERE key = 'x_error'")]);
+}
+
+const read = async (run: Run): Promise<Tokens> => {
+  const box = await getSetting(run, 'x_tokens');
+  if (!box) throw new SocialError('X is not connected.', 'stop');
+  try { return JSON.parse(await decrypt(run.env.X_CLIENT_SECRET!, box)); }
+  catch { throw new SocialError('The X client secret changed. Connect X again.', 'stop'); }
+};
+/** A sign-in that works for at least `left` more. Called with time to spare before a post, so the post itself never has to wait for one. */
+export async function xToken(run: Run, left = 2 * MIN): Promise<string> {
+  let t = held.get(run) ?? await read(run);
+  if (t.until - Date.now() < left) {
+    // The renewal key works once: two at the same time would lose the sign-in
+    const lock = new Lock(run, 'x_token', 3 * MIN);
+    if (!await lock.acquire()) throw new SocialError('The X sign-in is being renewed', 'wait');
+    try {
+      t = await read(run); // Someone else may just have done it
+      if (t.until - Date.now() < left) {
+        const { status, j } = await askX(run, { refresh_token: t.refresh, grant_type: 'refresh_token' });
+        if (!j.access_token) {
+          if (status === 400 || status === 401) throw new SocialError(`The X sign-in ended (${j.error ?? status}). Connect X again.`, 'stop');
+          throw new SocialError(`X could not renew the sign-in (${status})`, 'wait');
+        }
+        t = toTokens({ ...j, refresh_token: j.refresh_token ?? t.refresh });
+        const save = putSetting(run, 'x_tokens', await boxed(run, t));
+        for (let i = 0; ; i++) try { await run.batch([save]); break; } catch (e) { if (i === 3) throw e; } // Losing it means signing in again
+      }
+    } finally { await lock.release(); }
+  }
+  held.set(run, t);
+  return t.access;
 }
 
 interface Problem { title?: string; detail?: string; errors?: { message?: string; detail?: string }[] }
 async function call<T>(run: Run, method: string, path: string, body?: BodyInit, type?: string, timeoutMs?: number): Promise<T> {
-  const url = `${api(run.env)}${path}`;
+  const Authorization = `Bearer ${await xToken(run)}`;
   let res: Response;
   try {
-    const Authorization = await oauthHeader(run.env, method, url, crypto.randomUUID().replace(/-/g, ''), Math.floor(Date.now() / 1000));
-    res = await run.fetch(url, { method, headers: { Authorization, ...(type ? { 'Content-Type': type } : {}) }, body }, timeoutMs);
+    res = await run.fetch(`${api(run.env)}${path}`, { method, headers: { Authorization, ...(type ? { 'Content-Type': type } : {}) }, body }, timeoutMs);
   } catch (e) { throw new SocialError(`No answer from X (${(e as Error)?.name === 'TimeoutError' ? 'timed out' : 'network error'})`, 'unclear'); }
   const text = await res.text().catch(() => '');
   let j: (T & Problem) | null = null;
@@ -45,19 +109,16 @@ async function call<T>(run: Run, method: string, path: string, body?: BodyInit, 
   if (res.ok) return (j ?? {}) as T;
   const why = (j?.errors?.[0]?.message ?? j?.errors?.[0]?.detail ?? j?.detail ?? j?.title ?? `HTTP ${res.status}`).slice(0, 300);
   if (res.status === 402) throw new SocialError('The X credit is used up. Buy more at console.x.com, under Billing.', 'stop');
-  if (res.status === 401) throw new SocialError(`X refused the keys: ${why}`, 'stop');
+  if (res.status === 401) throw new SocialError(`X refused the sign-in: ${why}`, 'stop');
   if (res.status === 429) throw new SocialError(`X asked for a pause: ${why}`, 'wait');
   throw new SocialError(`X: ${why}`, res.status >= 500 ? 'unclear' : 'post');
 }
 const postJson = <T>(run: Run, path: string, body: object) => call<T>(run, 'POST', path, JSON.stringify(body), 'application/json');
 
-/** Before the first post: is this really Diez's account? */
+/** Is this really Diez's account? */
 export async function xVerify(run: Run) {
-  const { env } = run, want = `${env.X_USERNAME}/${env.X_ACCESS_TOKEN!.split('-')[0]}`;
-  if (await getSetting(run, 'x_verified') === want) return;
   const { data } = await call<{ data?: { username?: string } }>(run, 'GET', '/2/users/me');
-  if (data?.username?.toLowerCase() !== env.X_USERNAME.toLowerCase()) throw new SocialError(`The X keys belong to @${data?.username ?? '?'}, not @${env.X_USERNAME}.`, 'stop');
-  await run.batch([putSetting(run, 'x_verified', want)]);
+  if (data?.username?.toLowerCase() !== run.env.X_USERNAME.toLowerCase()) throw new SocialError(`That is @${data?.username ?? '?'}, and posts only go to @${run.env.X_USERNAME}. Switch account on x.com and connect again.`, 'stop');
 }
 
 // ---- Files ----

@@ -318,7 +318,7 @@ export const TOOLS: Tool[] = [
       const { cancelled } = await studio<{ cancelled: string[] }>('gaming', 'social-cancel', { ids: a.ids }), left = a.ids.filter(i => !cancelled.includes(i));
       return { cancelled, ...(left.length ? { notCancelled: left, why: 'already going out, out, or not in the list' } : {}) };
     }),
-  tool('check_x', 'read', 'Check that the X keys work and belong to @diezDOTgg. Posts nothing.', z.object({}).strict(), async () => `The X keys work, for @${(await studio<{ account: string }>('gaming', 'x-check', {})).account}.`),
+  tool('check_x', 'read', 'Check that the X sign-in works and is @diezDOTgg. Posts nothing.', z.object({}).strict(), async () => `The X sign-in works, for @${(await studio<{ account: string }>('gaming', 'x-check', {})).account}.`),
   tool('resume_queue', 'write', 'When list_queue says the queue is stopped: check the Meta connection and start it again if all is well.',
     z.object({ channel }).strict(), async a => { await studio(a.channel, 'check-meta', {}); return 'The Meta connection works and the queue is running.'; }),
 ];

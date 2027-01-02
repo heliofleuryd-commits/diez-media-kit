@@ -96,8 +96,9 @@ Test it with `npm ci && npx next build` in the folder above, then `npm run test:
 `src/social.ts` posts words, 1 to 20 pictures or one video on X, and 1 to 10 pictures on the Facebook Page, from its own cron line every 3 minutes. Scheduled from chat (`schedule_social`, `list_social`); the page doesn't show these posts.
 
 1. At console.x.com make an app: **Pay Per Use**, **Production**, permissions **Read and write**. Buy credit, leave auto-recharge off and set a spending limit. A post costs $0.015, with a link $0.20 (checked 2 January 2027), so texts with a link are refused.
-2. After setting the permissions, make the OAuth 1.0a keys of the app, and the access token for the account in `X_USERNAME`. Store the four as Worker secrets: `X_API_KEY`, `X_API_SECRET` (the consumer key and its secret), `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`.
-3. `check_x` in chat says whether they work. Posting for any other account is refused.
+2. In the app, **User authentication settings**: Read and write, **Web app, automated app or bot**, callback `<WORKER_URL>/upload/oauth/x/callback` (exactly), website `https://www.diez.gg`. Saving shows the OAuth 2.0 Client ID and Client Secret once. Store them as Worker secrets `X_CLIENT_ID` and `X_CLIENT_SECRET`. The older OAuth 1.0a keys don't work for apps made since 1 December 2026.
+3. Signed in at diez.gg/upload, open `https://www.diez.gg/upload/oauth/x/start` and press **Authorize** as the account in `X_USERNAME`. Any other account is refused. It renews itself; a new client secret means connecting again.
+4. `check_x` in chat says whether it works.
 
 Pictures are saved in the Drive folder **Diez Studio pictures**. After an unclear answer a post is never sent again by itself. Facebook sets need nothing extra: the Meta key from step 3 has the permission.
 

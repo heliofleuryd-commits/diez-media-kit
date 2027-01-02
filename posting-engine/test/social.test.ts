@@ -5,8 +5,6 @@ import { Fakes, md5, mp4 } from './fakes.ts';
 import { PASSWORD, startWorker, type Worker } from './worker.ts';
 import { toSpain } from '../src/time.ts';
 import { hasLink } from '../src/social.ts';
-import { oauthHeader } from '../src/platforms/x.ts';
-import type { Env } from '../src/env.ts';
 
 const MIN = 60_000, DAY = 86_400_000, f = new Fakes();
 let w: Worker, gta = '', day = 0, n = 0;
@@ -25,11 +23,24 @@ before(async () => {
 });
 after(async () => { await w?.stop(); f.stop(); });
 
-test('the signature matches the worked example in X\'s own docs', async () => {
-  const env = { X_API_KEY: 'xvz1evFS4wEEPTGEFPHBog', X_API_SECRET: 'kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw', X_ACCESS_TOKEN: '370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb', X_ACCESS_SECRET: 'LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE' } as unknown as Env;
-  const h = await oauthHeader(env, 'POST', 'https://api.x.com/1.1/statuses/update.json?include_entities=true&status=Hello%20Ladies%20%2b%20Gentlemen%2c%20a%20signed%20OAuth%20request%21', 'kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg', 1318622958);
-  assert.match(h, /oauth_signature="[\w%]+"/);
-  assert.equal(decodeURIComponent(h.match(/oauth_signature="([^"]+)"/)![1]), 'Ls93hJiZbQ3akF3HF3x1Bz8/zU4=');
+/** Goes through the sign-in as Diez would. */
+const connect = async () => {
+  const s = await fetch(`${w.url}/upload/oauth/x/start`, { redirect: 'manual', headers: { cookie: 'admin_token=good.admin.token' } }), to = new URL(s.headers.get('location')!);
+  f.xChallenge = to.searchParams.get('code_challenge')!;
+  return { to, done: await fetch(`${w.url}/upload/oauth/x/callback?code=xcode&state=${to.searchParams.get('state')}`) };
+};
+test('signing in to X: only Diez can start it, only the right account is kept', async () => {
+  assert.equal((await fetch(`${w.url}/upload/oauth/x/start`)).status, 401);
+  assert.equal((await w.call('social')).data.x.ready, false);
+  assert.match((await w.call('x-check', {})).data.error, /not connected yet/);
+  f.xUser = 'someone'; const no = await connect(); f.xUser = 'diezDOTgg';
+  assert.equal(no.done.status, 400); assert.match(await no.done.text(), /@someone/);
+  assert.equal((await w.call('social')).data.x.ready, false);
+  const yes = await connect();
+  assert.equal(yes.to.origin + yes.to.pathname, 'https://x.com/i/oauth2/authorize'); assert.match(yes.to.search, /scope=tweet\.read%20tweet\.write/);
+  assert.equal(yes.done.status, 200, await yes.done.text());
+  assert.equal((await fetch(`${w.url}/upload/oauth/x/callback?code=xcode&state=${yes.to.searchParams.get('state')}`)).status, 400, 'works once');
+  assert.equal((await w.call('social')).data.x.ready, true);
 });
 test('links and web addresses are spotted, normal text is not', () => {
   for (const t of ['see https://a.b', 'go to diez.gg', 'www.x', 'levoshin.com/en']) assert.equal(hasLink(t), true, t);
@@ -91,9 +102,17 @@ describe('X and Facebook sets', () => {
     await run(at + 60 * MIN, at + 60 * MIN); assert.equal(f.xPosts.at(-1)!.text, 'b'); assert.equal(f.xPosts.length, before + 1);
   });
 
-  test('the wrong account is refused', async () => {
-    f.xUser = 'someone'; const r = await w.call('x-check', {}); f.xUser = 'diezDOTgg';
-    assert.equal(r.status, 400); assert.match(r.data.error, /@someone/);
+  test('the sign-in renews itself, and says so when it has ended', async () => {
+    f.xLasts = 600; await connect(); f.xLasts = 7200; // About to run out
+    const at = slot(), before = f.xPosts.length, turn = f.xTurn;
+    await plan({ platform: 'x', at: toSpain(at), text: 'Renewed', files: [pic().id] }); await run(at - 6 * MIN, at);
+    assert.equal(f.xPosts.length, before + 1); assert.equal(f.xTurn, turn + 1, 'renewed once, then kept');
+    f.xLasts = 600; await connect(); f.xLasts = 7200; f.xTurn += 5; // Removed on x.com
+    const later = slot(), { data } = await plan({ platform: 'x', at: toSpain(later), text: 'Ended', files: [pic().id] });
+    await run(later, later);
+    assert.match((await w.call('social')).data.x.error, /Connect X again/);
+    await connect(); assert.equal((await w.call('social')).data.x.error, null);
+    await run(later + 3 * MIN, later + 3 * MIN); assert.equal((await post(data.scheduled[0].id)).status, 'posted');
     assert.equal((await w.call('x-check', {})).data.account, 'diezDOTgg');
   });
 

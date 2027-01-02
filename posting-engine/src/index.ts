@@ -11,6 +11,7 @@ import { readStats } from './winner.ts';
 import { facebookPosts, statsLane } from './stats.ts';
 import { channelLane } from './channel.ts';
 import { socialCancel, socialLane, socialList, socialMove, socialSchedule, type SocialInput, xCheck } from './social.ts';
+import { SocialError, xConnectUrl, xFinishConnect } from './platforms/x.ts';
 import { respread } from './oneoff.ts';
 import { cancelBatch, cancelPost, earlier, captionView, stats, checkById, folderView, postCaption, retime, schedule, scheduleYoutube, youtubeCovers, type CoversInput, state, toYoutube, UserError, youtubeAuto, type ScheduleInput, type YoutubeInput, bankView, bankOut } from './schedule.ts';
 
@@ -193,6 +194,17 @@ async function handle(req: Request, env: Env): Promise<Response> {
     try { await (isYoutubeState(state) ? finishYoutube : finishConnect)(state.startsWith('ball-') ? ball : new Run(env, now), code, state); }
     catch (e) { return notice(env, e instanceof DriveError ? e.message : 'Connecting failed. Try again.', 400); }
     return Response.redirect(`${env.SITE_URL || env.WORKER_URL}/upload`, 302);
+  }
+  if (path === '/upload/oauth/x/start') { // X is for gaming only
+    if (!await loggedIn(req, env)) return notice(env, 'Log in on the upload page first.', 401);
+    try { return Response.redirect(await xConnectUrl(new Run(env, now)), 302); } catch (e) { return notice(env, (e as Error).message, 400); }
+  }
+  if (path === '/upload/oauth/x/callback') {
+    const code = url.searchParams.get('code');
+    if (!code) return notice(env, 'The X sign-in was cancelled. You can close this tab.', 400);
+    try { await xFinishConnect(new Run(env, now), code, url.searchParams.get('state') ?? ''); }
+    catch (e) { return notice(env, e instanceof SocialError ? e.message : 'Connecting failed. Try again.', 400); }
+    return notice(env, `X is connected as @${env.X_USERNAME}. You can close this tab.`, 200);
   }
   if (path === '/upload' || path === '/upload/') {
     const page = await env.ASSETS.fetch(new URL('/upload/index.html', url));
