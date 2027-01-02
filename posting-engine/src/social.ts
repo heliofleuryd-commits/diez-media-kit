@@ -4,7 +4,7 @@ import { DAY, getSetting, isDry, isFootball, Lock, MIN, putSetting, RATE_WAIT, t
 import { assertId, download, DriveError, fileMeta } from './drive.ts';
 import { graphPost, MetaError, pageToken } from './meta.ts';
 import { facebookCaption } from './platforms/facebook.ts';
-import { SocialError, xPicture, xPost, xReady, xVerify, xVideo, type Media, type Prepared } from './platforms/x.ts';
+import { SocialError, xPicture, xPost, xReady, xToken, xVerify, xVideo, type Media, type Prepared } from './platforms/x.ts';
 import { checkVideo, UserError } from './schedule.ts';
 import { parseSpain, toSpain } from './time.ts';
 
@@ -99,15 +99,14 @@ export async function socialList(run: Run) {
   const posts = await run.all<Row & { permalink: string | null; published_at: number | null; error: string | null }>(
     `SELECT id, platform, text, media, due_at, status, permalink, published_at, error FROM social_posts WHERE due_at > ? AND status <> 'cancelled' ORDER BY due_at LIMIT 1000`, run.now - 3 * DAY);
   return {
-    now: run.now, dry: isDry(run.env), x: { ready: xReady(run.env), error: await getSetting(run, 'x_error') }, paused: await getSetting(run, 'paused'),
+    now: run.now, dry: isDry(run.env), x: { ready: await xReady(run), error: await getSetting(run, 'x_error') }, paused: await getSetting(run, 'paused'),
     posts: posts.map(p => ({ ...p, media: (JSON.parse(p.media) as Media[]).map(m => m.name) })),
   };
 }
 
-/** Are the keys in, and do they belong to the right account? Posts nothing. */
+/** Does the sign-in work, and is it the right account? Posts nothing. */
 export async function xCheck(run: Run) {
-  if (!xReady(run.env)) throw new UserError('The X keys are not in Diez Studio yet.');
-  await run.exec("DELETE FROM settings WHERE key = 'x_verified'");
+  if (!await xReady(run)) throw new UserError(run.env.X_CLIENT_ID && run.env.X_CLIENT_SECRET ? `X is not connected yet. Open ${run.env.SITE_URL}/upload/oauth/x/start` : 'The X keys are not in Diez Studio yet.');
   try { await xVerify(run); } catch (e) { throw new UserError((e as Error).message); }
   await run.exec("DELETE FROM settings WHERE key = 'x_error'");
   return { account: run.env.X_USERNAME };
@@ -164,10 +163,7 @@ async function step(run: Run, p: Row, dry: boolean) {
     if (p.due_at > run.now) return;
     return done(run, p, { id: `dry_${p.id}`, permalink: null }, `DRY RUN, not sent: ${p.platform} "${p.text}" with ${media.length} files`);
   }
-  if (p.platform === 'x') {
-    if (!xReady(run.env)) throw new SocialError('The X keys are not in Diez Studio yet.', 'stop');
-    await xVerify(run);
-  }
+  if (p.platform === 'x') await xToken(run, 20 * MIN); // Longer than a run, so nothing below has to renew it
   let state: Prepared[] = p.prepared && run.now - p.prepared_at! < KEEP ? JSON.parse(p.prepared) : [];
   const started = state.length ? p.prepared_at! : run.now;
   const save = async (i: number, s: Prepared) => { state[i] = s; await run.exec('UPDATE social_posts SET prepared = ?, prepared_at = ? WHERE id = ?', JSON.stringify(state), started, p.id); };

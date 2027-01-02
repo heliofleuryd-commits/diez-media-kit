@@ -1,5 +1,5 @@
 // Stand-ins for Google Drive and Meta. Meta's fake really downloads the video from the Worker, like the real one.
-import { createDecipheriv, createECDH, createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
+import { createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -223,14 +223,21 @@ export class Fakes {
   xAnswer: number | 'hang' | null = null; // What the next posts get instead of a yes
   xUser = 'diezDOTgg';
   xAppendFails = 0;
+  xTurn = 0;
+  xLasts = 7200;
+  xChallenge = '';
   private xMedia = new Map<string, { got: Buffer[]; size: number; type: string; sha?: string; polls: number }>();
   private x(q: IncomingMessage, s: ServerResponse, url: URL, path: string, body: Buffer, send: (j: unknown, st?: number) => void) {
     this.xCalls.push(`${q.method} ${path}`);
-    const o = Object.fromEntries([...(q.headers.authorization ?? '').matchAll(/(oauth_\w+)="([^"]*)"/g)].map(m => [m[1], decodeURIComponent(m[2])]));
-    const enc = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-    const { oauth_signature, ...rest } = o, all = [...Object.entries(rest), ...url.searchParams].map(([k, v]) => `${enc(k)}=${enc(v)}`).sort().join('&');
-    const want = createHmac('sha1', 'x-secret&x-access-secret').update(`${q.method}&${enc(this.url + path)}&${enc(all)}`).digest('base64');
-    if (oauth_signature !== want || o.oauth_token !== '42-access') return send({ title: 'Unauthorized' }, 401);
+    if (path === '/2/oauth2/token') {
+      const p = Object.fromEntries(new URLSearchParams(body.toString()));
+      if (q.headers.authorization !== `Basic ${Buffer.from('x-id:x-secret').toString('base64')}`) return send({ error: 'unauthorized_client' }, 401);
+      const good = p.grant_type === 'authorization_code' ? p.code === 'xcode' && createHash('sha256').update(p.code_verifier).digest('base64url') === this.xChallenge && p.redirect_uri.endsWith('/upload/oauth/x/callback')
+        : p.refresh_token === `refresh${this.xTurn}`; // Each renewal key works once
+      if (!good) return send({ error: 'invalid_grant' }, 400);
+      this.xTurn++; return send({ token_type: 'bearer', expires_in: this.xLasts, access_token: `access${this.xTurn}`, refresh_token: `refresh${this.xTurn}`, scope: 'tweet.read tweet.write users.read media.write offline.access' });
+    }
+    if (q.headers.authorization !== `Bearer access${this.xTurn}`) return send({ title: 'Unauthorized' }, 401);
     if (path === '/2/users/me') return send({ data: { id: '42', username: this.xUser } });
     const part = (name: string) => { const t = body.toString('latin1'), i = t.indexOf(`name="${name}"`), a = t.indexOf('\r\n\r\n', i) + 4; return i < 0 ? null : body.subarray(a, t.indexOf(`\r\n--${q.headers['content-type']!.split('boundary=')[1]}`, a)); };
     if (path === '/2/media/upload' && q.method === 'POST') {

@@ -25,7 +25,7 @@ export async function startWorker(fakes: Fakes, vars: Record<string, string> = {
     DRY_RUN: 'false', WORKER_URL: url, SITE_URL: fakes.url, FB_PAGE_ID: 'PAGE', IG_USER_ID: 'IGUSER', YT_CHANNEL_ID: 'YTGAMING', YT_CHANNEL_NAME: 'DIEZ', UPLOAD_PASSWORD: PASSWORD, META_TOKEN: 'system-token',
     GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csecret', GOOGLE_REFRESH_TOKEN: 'r',
     FOOTBALL_FB_PAGE_ID: 'PAGE', FOOTBALL_IG_USER_ID: 'IGUSER', FOOTBALL_GOOGLE_REFRESH_TOKEN: 'r', FOOTBALL_DRIVE_ROOT_PATH: 'DiezBall', FOOTBALL_YT_CHANNEL_ID: 'YTBALL', FOOTBALL_YT_CHANNEL_NAME: 'Diez Ball',
-    GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, OEMBED_BASE: `${fakes.url}/oembed`, X_API_BASE: fakes.url, X_USERNAME: 'diezDOTgg', X_API_KEY: 'x-key', X_API_SECRET: 'x-secret', X_ACCESS_TOKEN: '42-access', X_ACCESS_SECRET: 'x-access-secret', PUSH_BASE: `${fakes.url}/push/`, ...vars,
+    GRAPH_BASE: fakes.url, RUPLOAD_BASE: fakes.url, GOOGLE_API_BASE: fakes.url, GOOGLE_TOKEN_URL: `${fakes.url}/token`, OEMBED_BASE: `${fakes.url}/oembed`, X_API_BASE: fakes.url, X_USERNAME: 'diezDOTgg', X_CLIENT_ID: 'x-id', X_CLIENT_SECRET: 'x-secret', PUSH_BASE: `${fakes.url}/push/`, ...vars,
   };
   let log = '';
   const child = spawn(process.execPath, [wrangler, 'dev', '--port', String(port), '--persist-to', dir, '--inspector-port', String(await freePort()),

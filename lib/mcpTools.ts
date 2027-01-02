@@ -300,7 +300,7 @@ export const TOOLS: Tool[] = [
       const group = (st: string) => st === 'posted' || st === 'failed' ? st : 'upcoming';
       const hits = s.posts.filter(p => (!a.platform || p.platform === a.platform) && (!a.day || spain(p.due_at).startsWith(a.day)) && (a.show === 'all' || group(p.status) === a.show));
       return {
-        now: spain(s.now), ...(s.dry ? { dryRun: 'nothing is really posted' } : {}), x: s.x.error ?? (s.x.ready ? 'connected' : 'the keys are not in yet'), ...(s.paused ? { facebookStopped: s.paused } : {}),
+        now: spain(s.now), ...(s.dry ? { dryRun: 'nothing is really posted' } : {}), x: s.x.error ?? (s.x.ready ? 'connected' : 'not connected yet'), ...(s.paused ? { facebookStopped: s.paused } : {}),
         posts: hits.slice(0, 300).map(p => [p.id, spain(p.published_at ?? p.due_at), p.platform, p.status, `${p.media.length} file${p.media.length === 1 ? '' : 's'}`, p.text.split('\n')[0].slice(0, 80), p.error ?? '', p.permalink ?? ''].filter(Boolean).join(' | ')),
         ...(hits.length > 300 ? { more: `${hits.length - 300} more: pick a day` } : {}),
       };
@@ -318,7 +318,7 @@ export const TOOLS: Tool[] = [
       const { cancelled } = await studio<{ cancelled: string[] }>('gaming', 'social-cancel', { ids: a.ids }), left = a.ids.filter(i => !cancelled.includes(i));
       return { cancelled, ...(left.length ? { notCancelled: left, why: 'already going out, out, or not in the list' } : {}) };
     }),
-  tool('check_x', 'read', 'Check that the X keys work and belong to @diezDOTgg. Posts nothing.', z.object({}).strict(), async () => `The X keys work, for @${(await studio<{ account: string }>('gaming', 'x-check', {})).account}.`),
+  tool('check_x', 'read', 'Check that the X sign-in works and is @diezDOTgg. Posts nothing.', z.object({}).strict(), async () => `The X sign-in works, for @${(await studio<{ account: string }>('gaming', 'x-check', {})).account}.`),
   tool('resume_queue', 'write', 'When list_queue says the queue is stopped: check the Meta connection and start it again if all is well.',
     z.object({ channel }).strict(), async a => { await studio(a.channel, 'check-meta', {}); return 'The Meta connection works and the queue is running.'; }),
 ];
