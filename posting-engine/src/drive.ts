@@ -192,14 +192,34 @@ export async function saveCover(run: Run, videoId: string, jpg: Uint8Array) {
   if (jpg.length > 4e6 || jpg[0] !== 0xff || jpg[1] !== 0xd8) throw new DriveError('That is not a JPG under 4 MB.');
   const { name, parents } = await (await get(run, `files/${assertId(videoId)}?fields=name,parents&supportsAllDrives=true`)).json<DriveFile>();
   const kit = parents?.[0] ? (await list(run, `'${parents[0]}' in parents and mimeType = '${FOLDER}' and name = '${KIT_FOLDER}'`))[0] : null;
-  const cut = `diez${randomToken()}`, meta = { name: `${name.replace(/\.[^.]+$/, '').trim()}.jpg`, parents: kit ? [kit.id] : parents, mimeType: 'image/jpeg' };
+  return createFile(run, `${name.replace(/\.[^.]+$/, '').trim()}.jpg`, kit ? [kit.id] : parents, 'image/jpeg', jpg);
+}
+async function createFile(run: Run, name: string, parents: string[] | undefined, mimeType: string, bytes: Uint8Array) {
+  const cut = `diez${randomToken()}`, meta = { name, parents, mimeType };
   const res = await run.fetch(`${api(run.env)}/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name`, {
     method: 'POST', headers: { Authorization: `Bearer ${await accessToken(run)}`, 'Content-Type': `multipart/related; boundary=${cut}` },
-    body: new Blob([`--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${cut}\r\nContent-Type: image/jpeg\r\n\r\n`, jpg, `\r\n--${cut}--`]),
+    body: new Blob([`--${cut}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${cut}\r\nContent-Type: ${mimeType}\r\n\r\n`, bytes, `\r\n--${cut}--`]),
   });
   const j = await res.json<{ id?: string; name?: string; error?: { message?: string } }>().catch(() => null);
-  if (!res.ok || !j?.id) throw new DriveError(`Google Drive did not save the cover: ${j?.error?.message ?? res.status}`);
-  return { id: j.id, name: j.name };
+  if (!res.ok || !j?.id) throw new DriveError(`Google Drive did not save ${name}: ${j?.error?.message ?? res.status}`);
+  return { id: j.id, name: j.name ?? name };
+}
+
+/** Pictures for X and Facebook sit together in one folder of their own, away from the videos. */
+const PICTURES = 'Diez Studio pictures';
+export async function savePicture(run: Run, name: string, bytes: Uint8Array) {
+  const type = bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : null;
+  if (!type || bytes.length > 4e6) throw new DriveError('That is not a JPG or PNG under 4 MB.');
+  let folder: string | undefined = (await list(run, `'root' in parents and mimeType = '${FOLDER}' and name = '${PICTURES}'`))[0]?.id;
+  if (!folder) {
+    const res = await run.fetch(`${api(run.env)}/drive/v3/files?fields=id`, {
+      method: 'POST', headers: { Authorization: `Bearer ${await accessToken(run)}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: PICTURES, mimeType: FOLDER, parents: ['root'] }),
+    });
+    folder = (await res.json<{ id?: string }>().catch(() => null))?.id;
+    if (!res.ok || !folder) throw new DriveError(`Google Drive did not make the folder ${PICTURES} (${res.status}).`);
+  }
+  const clean = name.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 100) || 'picture';
+  return createFile(run, `${clean}.${type === 'image/png' ? 'png' : 'jpg'}`, [folder], type, bytes);
 }
 
 /** A link to watch one video for 3 hours, straight from the Worker, and its keyframes. */

@@ -14,7 +14,7 @@ function key() {
   return new TextEncoder().encode(`${s}::mcp-oauth`);
 }
 
-type Use = 'client' | 'code' | 'access' | 'refresh' | 'cover';
+type Use = 'client' | 'code' | 'access' | 'refresh' | 'cover' | 'picture';
 
 async function sign(use: Use, claims: Record<string, unknown>, ttl?: string) {
   let j = new SignJWT({ ...claims, use }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt();
@@ -38,6 +38,10 @@ export const verifyCode = (code: string) => verify<{ client_id: string; redirect
 /** A link that can do one thing: save a cover for one video. */
 export const signCover = (c: { channel: 'gaming' | 'football'; file: string }) => sign('cover', c, '30m');
 export const verifyCover = (t: string) => verify<{ channel: 'gaming' | 'football'; file: string }>(t, 'cover');
+
+/** A link that can do one thing: put pictures in the folder for X and Facebook. */
+export const signPicture = () => sign('picture', {}, '30m');
+export const verifyPicture = async (t: string) => Boolean(await verify(t, 'picture'));
 
 export async function issueTokens(clientId: string) {
   return {

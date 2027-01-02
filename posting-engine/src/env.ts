@@ -24,12 +24,18 @@ export interface Env {
   /** Set by spaceEnv: which side this is, and the gaming side, where the phones and the login are kept. */
   SPACE?: Space;
   HOME?: Env;
+  /** The only X account the keys may belong to. */
+  X_USERNAME: string;
   // Secrets
   UPLOAD_PASSWORD?: string;
   META_TOKEN?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REFRESH_TOKEN?: string;
+  X_API_KEY?: string;
+  X_API_SECRET?: string;
+  X_ACCESS_TOKEN?: string;
+  X_ACCESS_SECRET?: string;
   /** Which upload of the Worker is running, so an open app knows when to reload. */
   VERSION?: { id: string };
   // Only set by the local tests, to point at fake servers
@@ -39,6 +45,7 @@ export interface Env {
   GOOGLE_TOKEN_URL?: string;
   PUSH_BASE?: string;
   OEMBED_BASE?: string;
+  X_API_BASE?: string;
 }
 
 export type Space = 'gaming' | 'football';
@@ -46,6 +53,8 @@ export type Space = 'gaming' | 'football';
 export const GAMING_CRON = '* * * * *';
 /** Once an hour: the numbers of every post, for the analytics app (stats.ts). */
 export const STATS_CRON = '13 * * * *';
+/** X posts and Facebook picture sets (social.ts): every 3 minutes, a run of their own because a long video takes many requests. */
+export const SOCIAL_CRON = '2-59/3 * * * *';
 
 /** Everything reads run.env, so the football side is the same code looking at another database and other accounts. */
 export function spaceEnv(env: Env, space: Space): Env {

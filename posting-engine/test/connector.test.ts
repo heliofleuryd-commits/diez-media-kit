@@ -141,3 +141,21 @@ test('gaming with YouTube: same time by default, other order and earlier if aske
   assert.deepEqual(rows((await go(['VAULT 4'], { startAt: at(10, 20), platforms: ['instagram'] })).data.queued), ['VAULT 4.mp4 instagram scheduled 20:00']);
   assert.equal(f.media.length + f.fbPosts.length, 0, 'nothing was published');
 });
+
+test('X and Facebook sets: upload a picture, queue it, move and cancel', async () => {
+  const link = (await call('picture_upload_link', {})).text.match(/'(http[^']+\/picture[^']+)'/)![1];
+  const send = (body: Uint8Array, url = link) => fetch(url.replace('NAME', 'twenty%20cars'), { method: 'POST', body });
+  assert.equal((await send(new Uint8Array(20))).status, 400);
+  assert.equal((await send(jpg, link.replace(/t=[^&]+/, `t=${bearer}`))).status, 401);
+  const { id, name } = await (await send(jpg)).json() as any;
+  assert.equal(name, 'twenty cars.jpg');
+  const post = (platform: string, text: string) => ({ platform, at: at(3, 12), text, files: [id] });
+  assert.match((await call('schedule_social', { posts: [post('x', 'on diez.gg')] })).text, /web address/);
+  const made = (await call('schedule_social', { posts: [post('x', 'Twenty cars'), post('facebook', 'Twenty cars')] })).data.scheduled;
+  assert.equal(made.length, 2);
+  const list = (await call('list_social', { platform: 'x' })).data;
+  assert.equal(list.x, 'connected'); assert.match(list.posts[0], /12:00 \| x \| scheduled \| 1 file \| Twenty cars/);
+  assert.match((await call('move_social', { moves: [{ id: made[0].id, at: at(3, 15) }] })).text, /moved/);
+  assert.deepEqual((await call('cancel_social', { ids: made.map((m: any) => m.id) })).data.cancelled.length, 2);
+  assert.match((await call('check_x', {})).text, /@diezDOTgg/);
+});

@@ -91,6 +91,16 @@ Lets Claude see the queue and schedule, move and cancel posts from any chat, wit
 
 Test it with `npm ci && npx next build` in the folder above, then `npm run test:connector` here.
 
+## 6. X, and picture sets on Facebook
+
+`src/social.ts` posts words, 1 to 20 pictures or one video on X, and 1 to 10 pictures on the Facebook Page, from its own cron line every 3 minutes. Scheduled from chat (`schedule_social`, `list_social`); the page doesn't show these posts.
+
+1. At console.x.com make an app: **Pay Per Use**, **Production**, permissions **Read and write**. Buy credit, leave auto-recharge off and set a spending limit. A post costs $0.015, with a link $0.20 (checked 2 January 2027), so texts with a link are refused.
+2. After setting the permissions, make the OAuth 1.0a keys of the app, and the access token for the account in `X_USERNAME`. Store the four as Worker secrets: `X_API_KEY`, `X_API_SECRET` (the consumer key and its secret), `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`.
+3. `check_x` in chat says whether they work. Posting for any other account is refused.
+
+Pictures are saved in the Drive folder **Diez Studio pictures**. After an unclear answer a post is never sent again by itself. Facebook sets need nothing extra: the Meta key from step 3 has the permission.
+
 ## Trying a design change before it goes live
 
 1. `node test/demo.ts` starts the real app with made-up videos at http://localhost:8787/upload (password in `test/worker.ts`). It has its own throwaway database, so nothing real can be posted and the live database is not read.
